@@ -20,6 +20,8 @@ public sealed class SpotifyModule : IAppModule, IHeaderConfigurableModule, IClos
     private readonly LrclibService _lrclib;
     private readonly IDownloadDispatcher? _downloadDispatcher;
     private readonly RemMixGeneratorService _mixGenerator;
+    private readonly SpotifyMoodOnnxService _moodOnnx;
+    private readonly SpotifyMoodEngineService _moodEngine;
 
     private Control? _activeView;
     private SpotifyViewModel? _activeViewModel;
@@ -48,6 +50,8 @@ public sealed class SpotifyModule : IAppModule, IHeaderConfigurableModule, IClos
         _lrclib = lrclib;
         _downloadDispatcher = downloadDispatcher;
         _mixGenerator = new RemMixGeneratorService(database, webApi, lastFm, actionLog);
+        _moodOnnx = new SpotifyMoodOnnxService(database, actionLog);
+        _moodEngine = new SpotifyMoodEngineService(database, webApi, lastFm, lrclib, _moodOnnx, actionLog);
 
         _soloist.StatusChanged += OnSoloistStatusChanged;
         StatusSummary = "Stopped · Spotify Soloist unloaded";
@@ -93,6 +97,7 @@ public sealed class SpotifyModule : IAppModule, IHeaderConfigurableModule, IClos
                 _lastFm,
                 _lrclib,
                 _mixGenerator,
+                _moodEngine,
                 _downloadDispatcher,
                 () => OpenModuleSettingsRequested?.Invoke(Id));
 
@@ -119,6 +124,7 @@ public sealed class SpotifyModule : IAppModule, IHeaderConfigurableModule, IClos
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         DisposeView();
+        _moodOnnx.UnloadSession();
         _ = ResumeIfPausedForHeadlessAsync();
         SetState(ModuleState.RunningHeadless);
         UpdateStatusSummary();
@@ -133,6 +139,7 @@ public sealed class SpotifyModule : IAppModule, IHeaderConfigurableModule, IClos
         }
 
         DisposeView();
+        _moodOnnx.UnloadSession();
         _ = _soloist.PauseAsync();
         SetState(ModuleState.Paused);
         UpdateStatusSummary();
@@ -147,6 +154,7 @@ public sealed class SpotifyModule : IAppModule, IHeaderConfigurableModule, IClos
         }
 
         DisposeView();
+        _moodOnnx.UnloadSession();
         _soloist.StopDaemon();
         SetState(ModuleState.Stopped);
         StatusSummary = "Stopped · Soloist terminated";
@@ -166,6 +174,7 @@ public sealed class SpotifyModule : IAppModule, IHeaderConfigurableModule, IClos
         DisposeView();
         _soloist.StopDaemon();
         _mixGenerator.Dispose();
+        _moodOnnx.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -187,6 +196,7 @@ public sealed class SpotifyModule : IAppModule, IHeaderConfigurableModule, IClos
 
     internal void OnViewLeft()
     {
+        _moodOnnx.UnloadSession();
         _activeViewModel?.ReleaseTransientAssets();
     }
 

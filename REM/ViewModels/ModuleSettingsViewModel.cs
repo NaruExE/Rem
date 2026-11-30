@@ -258,6 +258,9 @@ public sealed partial class ModuleSettingsViewModel : ObservableObject, IDisposa
             var savedQualityWidth = int.TryParse(savedQualityRaw, out var parsedWidth) ? parsedWidth : 160;
             SelectedSpotifyHomeCoverQuality = AllSpotifyHomeCoverQualityOptions.FirstOrDefault(o => o.DecodeWidth == savedQualityWidth)
                 ?? AllSpotifyHomeCoverQualityOptions[1];
+
+            SelectedMoodPresetForSettings = SpotifyMoodEngineService.Presets[0];
+            _ = LoadMoodPresetSettingsAsync(SelectedMoodPresetForSettings.Key);
             _suppressSave = false;
 
             var soloistPath = _soloist.ResolveExecutablePath();
@@ -282,6 +285,8 @@ public sealed partial class ModuleSettingsViewModel : ObservableObject, IDisposa
     public IReadOnlyList<RemArtPoseOption> SpotifyRemPoseOptions => AllRemPoseOptions;
     public IReadOnlyList<SpotifyHomeLayoutOption> SpotifyHomeLayoutOptions => AllSpotifyHomeLayoutOptions;
     public IReadOnlyList<SpotifyHomeCoverQualityOption> SpotifyHomeCoverQualityOptions => AllSpotifyHomeCoverQualityOptions;
+    public IReadOnlyList<SpotifyMoodPresetDefinition> MoodPresetsForSettings => SpotifyMoodEngineService.Presets;
+    public IReadOnlyList<SpotifyMoodGuardrailOption> MoodGuardrailOptions => SpotifyMoodGuardrailOption.All;
 
     public string CurrentStateLabel => _module.State switch
     {
@@ -409,6 +414,77 @@ public sealed partial class ModuleSettingsViewModel : ObservableObject, IDisposa
 
     [ObservableProperty]
     private RemArtPoseOption? _selectedSpotifyRemPose;
+
+    [ObservableProperty]
+    private SpotifyMoodPresetDefinition? _selectedMoodPresetForSettings;
+
+    [ObservableProperty]
+    private SpotifyMoodGuardrailOption? _selectedMoodGuardrailForSettings;
+
+    [ObservableProperty]
+    private double _settingsMoodValence = 0.85;
+
+    [ObservableProperty]
+    private double _settingsMoodEnergy = 0.75;
+
+    [ObservableProperty]
+    private double _settingsMoodMotivation = 0.40;
+
+    [ObservableProperty]
+    private double _settingsMoodFamiliarity = 45;
+
+    partial void OnSelectedMoodPresetForSettingsChanged(SpotifyMoodPresetDefinition? value)
+    {
+        if (value is not null)
+        {
+            _ = LoadMoodPresetSettingsAsync(value.Key);
+        }
+    }
+
+    private async Task LoadMoodPresetSettingsAsync(string moodKey)
+    {
+        try
+        {
+            var preset = SpotifyMoodEngineService.GetPreset(moodKey);
+            var cfg = await _database.GetMoodConfigAsync(preset.Key);
+            SettingsMoodValence = cfg?.TargetValence ?? preset.DefaultValence;
+            SettingsMoodEnergy = cfg?.TargetEnergy ?? preset.DefaultEnergy;
+            SettingsMoodMotivation = cfg?.TargetMotivation ?? preset.DefaultMotivation;
+            SettingsMoodFamiliarity = Math.Round((cfg?.FamiliarityRatio ?? preset.DefaultFamiliarity) * 100.0);
+            var g = cfg?.Guardrail ?? preset.DefaultGuardrail;
+            SelectedMoodGuardrailForSettings = SpotifyMoodGuardrailOption.All.FirstOrDefault(o => o.Tier == g)
+                ?? SpotifyMoodGuardrailOption.All[0];
+        }
+        catch
+        {
+        }
+    }
+
+    [RelayCommand]
+    private async Task SaveMoodPresetDefaultsAsync()
+    {
+        var preset = SelectedMoodPresetForSettings ?? SpotifyMoodEngineService.Presets[0];
+        var guardrail = SelectedMoodGuardrailForSettings?.Tier ?? preset.DefaultGuardrail;
+        await _database.SaveMoodConfigAsync(new SpotifyMoodUserConfig(
+            preset.Key,
+            Math.Clamp(SettingsMoodValence, -1.0, 1.0),
+            Math.Clamp(SettingsMoodEnergy, 0.0, 1.0),
+            Math.Clamp(SettingsMoodMotivation, 0.0, 1.0),
+            Math.Clamp(SettingsMoodFamiliarity / 100.0, 0.0, 1.0),
+            guardrail));
+        FeedbackMessage = $"Saved defaults & guardrail for {preset.Title}.";
+        _onSettingsApplied(ModuleId);
+    }
+
+    [RelayCommand]
+    private async Task ResetMoodPresetLearningAsync()
+    {
+        var preset = SelectedMoodPresetForSettings ?? SpotifyMoodEngineService.Presets[0];
+        await _database.ResetMoodLearningAndConfigAsync(preset.Key);
+        await LoadMoodPresetSettingsAsync(preset.Key);
+        FeedbackMessage = $"Reset defaults, blocks & learned tags for {preset.Title}.";
+        _onSettingsApplied(ModuleId);
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasFeedback))]

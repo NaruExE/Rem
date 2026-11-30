@@ -363,6 +363,31 @@ public partial class SpotifyView : UserControl
         e.Handled = true;
         var menu = new ContextMenu();
 
+        if (_boundVm.IsMoodsSection)
+        {
+            var boostMoodItem = new MenuItem { Header = "More like this (+Boost mood)" };
+            boostMoodItem.Click += (_, _) => _ = _boundVm.MoodBoostTrackAsync(row);
+            menu.Items.Add(boostMoodItem);
+
+            var allowMoodItem = new MenuItem { Header = "Always allow in this mood" };
+            allowMoodItem.Click += (_, _) => _ = _boundVm.MoodAllowTrackAsync(row);
+            menu.Items.Add(allowMoodItem);
+
+            var removeMoodItem = new MenuItem { Header = "Not for this mood (swap song)" };
+            removeMoodItem.Click += (_, _) => _ = _boundVm.MoodRemoveTrackAsync(row);
+            menu.Items.Add(removeMoodItem);
+
+            var excludeArtistItem = new MenuItem { Header = "Exclude artist from this mood" };
+            excludeArtistItem.Click += (_, _) => _ = _boundVm.MoodExcludeArtistAsync(row);
+            menu.Items.Add(excludeArtistItem);
+
+            var blockGlobalItem = new MenuItem { Header = "Never suggest in any mood" };
+            blockGlobalItem.Click += (_, _) => _ = _boundVm.MoodBlockTrackGlobalAsync(row);
+            menu.Items.Add(blockGlobalItem);
+
+            menu.Items.Add(new Separator());
+        }
+
         var playItem = new MenuItem { Header = "Play Now" };
         playItem.Click += (_, _) => _ = _boundVm.PlayTrackFromMenuAsync(row.Item);
         menu.Items.Add(playItem);

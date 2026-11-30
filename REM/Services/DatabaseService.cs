@@ -62,6 +62,8 @@ public sealed class DatabaseService
     public const string KeySpotifyPreferDeepCuts = "SpotifyPreferDeepCuts";
     public const string KeySpotifyHomeLayout = "SpotifyHomeLayout";
     public const string KeySpotifyHomeCoverQuality = "SpotifyHomeCoverQuality";
+    public const string KeySpotifyMoodOnnxEnabled = "SpotifyMoodOnnxEnabled";
+    public const string KeySpotifyMoodExcludeLiked = "SpotifyMoodExcludeLiked";
     public const string KeyVideoVolume = "VideoVolume";
     public const string KeyVideoQuality = "VideoQuality";
     public const string KeyTmdbBearerToken = "TmdbBearerToken";
@@ -267,6 +269,58 @@ public sealed class DatabaseService
                     LookupKey TEXT PRIMARY KEY,
                     TrackJson TEXT NOT NULL,
                     UpdatedAt TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS SpotifyMoodTrackAnalysis (
+                    TrackUri TEXT PRIMARY KEY,
+                    AnalyzerVersion INTEGER NOT NULL,
+                    LanguageCode TEXT NOT NULL,
+                    IsInstrumental INTEGER NOT NULL,
+                    Valence REAL NOT NULL,
+                    Energy REAL NOT NULL,
+                    Motivation REAL NOT NULL,
+                    HeartbreakRisk REAL NOT NULL,
+                    RomanceDensity REAL NOT NULL,
+                    FemalePronounDensity REAL NOT NULL,
+                    Confidence REAL NOT NULL,
+                    TopTagsCsv TEXT NOT NULL,
+                    AnalyzedAtUtc TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS SpotifyMoodFeedback (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    MoodKey TEXT NOT NULL,
+                    TargetType TEXT NOT NULL,
+                    TargetKey TEXT NOT NULL,
+                    Action TEXT NOT NULL,
+                    CreatedAtUtc TEXT NOT NULL,
+                    UNIQUE (MoodKey, TargetType, TargetKey)
+                );
+
+                CREATE TABLE IF NOT EXISTS SpotifyMoodTagWeights (
+                    MoodKey TEXT NOT NULL,
+                    Tag TEXT NOT NULL,
+                    WeightDelta REAL NOT NULL,
+                    UpdatedAtUtc TEXT NOT NULL,
+                    PRIMARY KEY (MoodKey, Tag)
+                );
+
+                CREATE TABLE IF NOT EXISTS SpotifyMoodHistory (
+                    MoodKey TEXT NOT NULL,
+                    TrackUri TEXT NOT NULL,
+                    LastShownUtc TEXT NOT NULL,
+                    GenerationSeq INTEGER NOT NULL,
+                    PRIMARY KEY (MoodKey, TrackUri)
+                );
+
+                CREATE TABLE IF NOT EXISTS SpotifyMoodConfig (
+                    MoodKey TEXT PRIMARY KEY,
+                    TargetValence REAL NOT NULL,
+                    TargetEnergy REAL NOT NULL,
+                    TargetMotivation REAL NOT NULL,
+                    FamiliarityRatio REAL NOT NULL,
+                    Guardrail TEXT NOT NULL,
+                    UpdatedAtUtc TEXT NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS YouTubeSavedVideos (
@@ -2447,6 +2501,437 @@ public sealed class DatabaseService
             );
             """;
         await pruneCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<Dictionary<string, SpotifyMoodTrackAnalysis>> GetMoodTrackAnalysisBatchAsync(
+        IEnumerable<string> trackUris,
+        int analyzerVersion,
+        CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<string, SpotifyMoodTrackAnalysis>(StringComparer.Ordinal);
+        var uriList = trackUris.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct(StringComparer.Ordinal).ToList();
+        if (uriList.Count == 0)
+        {
+            return result;
+        }
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        var paramNames = new List<string>(uriList.Count);
+        for (var i = 0; i < uriList.Count; i++)
+        {
+            var pname = $"$u{i}";
+            paramNames.Add(pname);
+            cmd.Parameters.AddWithValue(pname, uriList[i]);
+        }
+
+        cmd.Parameters.AddWithValue("$ver", analyzerVersion);
+        cmd.CommandText = $"""
+            SELECT TrackUri, AnalyzerVersion, LanguageCode, IsInstrumental,
+                   Valence, Energy, Motivation, HeartbreakRisk, RomanceDensity,
+                   FemalePronounDensity, Confidence, TopTagsCsv, AnalyzedAtUtc
+            FROM SpotifyMoodTrackAnalysis
+            WHERE (AnalyzerVersion >= $ver OR (AnalyzerVersion >= 2 AND (IsInstrumental = 1 OR LanguageCode IN ('ar', 'other'))))
+              AND TrackUri IN ({string.Join(",", paramNames)});
+            """;
+
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var analyzedAt = DateTime.TryParse(
+                reader.GetString(12),
+                null,
+                System.Globalization.DateTimeStyles.RoundtripKind,
+                out var parsedDt)
+                ? parsedDt
+                : DateTime.UtcNow;
+
+            var row = new SpotifyMoodTrackAnalysis(
+                TrackUri: reader.GetString(0),
+                AnalyzerVersion: reader.GetInt32(1),
+                LanguageCode: reader.GetString(2),
+                IsInstrumental: reader.GetInt32(3) != 0,
+                Valence: reader.GetDouble(4),
+                Energy: reader.GetDouble(5),
+                Motivation: reader.GetDouble(6),
+                HeartbreakRisk: reader.GetDouble(7),
+                RomanceDensity: reader.GetDouble(8),
+                FemalePronounDensity: reader.GetDouble(9),
+                Confidence: reader.GetDouble(10),
+                TopTagsCsv: reader.GetString(11),
+                AnalyzedAtUtc: analyzedAt);
+            result[row.TrackUri] = row;
+        }
+
+        return result;
+    }
+
+    public async Task UpsertMoodTrackAnalysisAsync(
+        SpotifyMoodTrackAnalysis item,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(item.TrackUri))
+        {
+            return;
+        }
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO SpotifyMoodTrackAnalysis
+                (TrackUri, AnalyzerVersion, LanguageCode, IsInstrumental,
+                 Valence, Energy, Motivation, HeartbreakRisk, RomanceDensity,
+                 FemalePronounDensity, Confidence, TopTagsCsv, AnalyzedAtUtc)
+            VALUES
+                ($uri, $ver, $lang, $inst, $val, $ene, $mot, $hb, $rom, $pshe, $conf, $tags, $at)
+            ON CONFLICT(TrackUri) DO UPDATE SET
+                AnalyzerVersion = excluded.AnalyzerVersion,
+                LanguageCode = excluded.LanguageCode,
+                IsInstrumental = excluded.IsInstrumental,
+                Valence = excluded.Valence,
+                Energy = excluded.Energy,
+                Motivation = excluded.Motivation,
+                HeartbreakRisk = excluded.HeartbreakRisk,
+                RomanceDensity = excluded.RomanceDensity,
+                FemalePronounDensity = excluded.FemalePronounDensity,
+                Confidence = excluded.Confidence,
+                TopTagsCsv = excluded.TopTagsCsv,
+                AnalyzedAtUtc = excluded.AnalyzedAtUtc;
+            """;
+        cmd.Parameters.AddWithValue("$uri", item.TrackUri);
+        cmd.Parameters.AddWithValue("$ver", item.AnalyzerVersion);
+        cmd.Parameters.AddWithValue("$lang", item.LanguageCode);
+        cmd.Parameters.AddWithValue("$inst", item.IsInstrumental ? 1 : 0);
+        cmd.Parameters.AddWithValue("$val", item.Valence);
+        cmd.Parameters.AddWithValue("$ene", item.Energy);
+        cmd.Parameters.AddWithValue("$mot", item.Motivation);
+        cmd.Parameters.AddWithValue("$hb", item.HeartbreakRisk);
+        cmd.Parameters.AddWithValue("$rom", item.RomanceDensity);
+        cmd.Parameters.AddWithValue("$pshe", item.FemalePronounDensity);
+        cmd.Parameters.AddWithValue("$conf", item.Confidence);
+        cmd.Parameters.AddWithValue("$tags", item.TopTagsCsv);
+        cmd.Parameters.AddWithValue("$at", item.AnalyzedAtUtc.ToString("O"));
+        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<(HashSet<string> ExcludedTracks, HashSet<string> ExcludedArtists, HashSet<string> BoostedTracks, HashSet<string> BoostedArtists, HashSet<string> AllowedTracks)> GetMoodFeedbackSetsAsync(
+        string moodKey,
+        CancellationToken cancellationToken = default)
+    {
+        var excludedTracks = new HashSet<string>(StringComparer.Ordinal);
+        var excludedArtists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var boostedTracks = new HashSet<string>(StringComparer.Ordinal);
+        var boostedArtists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var allowedTracks = new HashSet<string>(StringComparer.Ordinal);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT TargetType, TargetKey, Action
+            FROM SpotifyMoodFeedback
+            WHERE MoodKey = $mood OR MoodKey = '*';
+            """;
+        cmd.Parameters.AddWithValue("$mood", moodKey);
+
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var type = reader.GetString(0);
+            var key = reader.GetString(1);
+            var action = reader.GetString(2);
+
+            if (string.Equals(action, "exclude", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(type, "artist", StringComparison.OrdinalIgnoreCase))
+                {
+                    excludedArtists.Add(key);
+                }
+                else
+                {
+                    excludedTracks.Add(key);
+                }
+            }
+            else if (string.Equals(action, "boost", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(type, "artist", StringComparison.OrdinalIgnoreCase))
+                {
+                    boostedArtists.Add(key);
+                }
+                else
+                {
+                    boostedTracks.Add(key);
+                }
+            }
+            else if (string.Equals(action, "allow", StringComparison.OrdinalIgnoreCase) &&
+                     !string.Equals(type, "artist", StringComparison.OrdinalIgnoreCase))
+            {
+                allowedTracks.Add(key);
+            }
+        }
+
+        return (excludedTracks, excludedArtists, boostedTracks, boostedArtists, allowedTracks);
+    }
+
+    public async Task UpsertMoodFeedbackAsync(
+        string moodKey,
+        string targetType,
+        string targetKey,
+        string action,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(moodKey) || string.IsNullOrWhiteSpace(targetKey))
+        {
+            return;
+        }
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO SpotifyMoodFeedback (MoodKey, TargetType, TargetKey, Action, CreatedAtUtc)
+            VALUES ($mood, $type, $key, $action, $at)
+            ON CONFLICT(MoodKey, TargetType, TargetKey) DO UPDATE SET
+                Action = excluded.Action,
+                CreatedAtUtc = excluded.CreatedAtUtc;
+            """;
+        cmd.Parameters.AddWithValue("$mood", moodKey);
+        cmd.Parameters.AddWithValue("$type", targetType);
+        cmd.Parameters.AddWithValue("$key", targetKey.Trim());
+        cmd.Parameters.AddWithValue("$action", action);
+        cmd.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<Dictionary<string, double>> GetMoodTagWeightsAsync(
+        string moodKey,
+        CancellationToken cancellationToken = default)
+    {
+        var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(moodKey))
+        {
+            return map;
+        }
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = "SELECT Tag, WeightDelta FROM SpotifyMoodTagWeights WHERE MoodKey = $mood;";
+        cmd.Parameters.AddWithValue("$mood", moodKey);
+
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            map[reader.GetString(0)] = reader.GetDouble(1);
+        }
+
+        return map;
+    }
+
+    public async Task AdjustMoodTagWeightsAsync(
+        string moodKey,
+        IEnumerable<(string Tag, double Delta)> deltas,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(moodKey))
+        {
+            return;
+        }
+
+        var items = deltas
+            .Where(d => !string.IsNullOrWhiteSpace(d.Tag) && Math.Abs(d.Delta) > 0.0001)
+            .ToList();
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        var existing = await GetMoodTagWeightsAsync(moodKey, cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var tx = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var now = DateTime.UtcNow.ToString("O");
+
+        foreach (var (rawTag, delta) in items)
+        {
+            var tag = rawTag.Trim().ToLowerInvariant();
+            var next = Math.Clamp((existing.TryGetValue(tag, out var prev) ? prev : 0.0) + delta, -0.85, 0.85);
+            existing[tag] = next;
+
+            await using var cmd = connection.CreateCommand();
+            cmd.Transaction = (SqliteTransaction)tx;
+            cmd.CommandText = """
+                INSERT INTO SpotifyMoodTagWeights (MoodKey, Tag, WeightDelta, UpdatedAtUtc)
+                VALUES ($mood, $tag, $w, $at)
+                ON CONFLICT(MoodKey, Tag) DO UPDATE SET
+                    WeightDelta = excluded.WeightDelta,
+                    UpdatedAtUtc = excluded.UpdatedAtUtc;
+                """;
+            cmd.Parameters.AddWithValue("$mood", moodKey);
+            cmd.Parameters.AddWithValue("$tag", tag);
+            cmd.Parameters.AddWithValue("$w", next);
+            cmd.Parameters.AddWithValue("$at", now);
+            await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<(Dictionary<string, (DateTime LastShownUtc, int Seq)> History, int MaxSeq)> GetMoodHistoryAsync(
+        string moodKey,
+        CancellationToken cancellationToken = default)
+    {
+        var map = new Dictionary<string, (DateTime, int)>(StringComparer.Ordinal);
+        var maxSeq = 0;
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = "SELECT TrackUri, LastShownUtc, GenerationSeq FROM SpotifyMoodHistory WHERE MoodKey = $mood;";
+        cmd.Parameters.AddWithValue("$mood", moodKey);
+
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var uri = reader.GetString(0);
+            var dt = DateTime.TryParse(reader.GetString(1), null, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+                ? parsed
+                : DateTime.UtcNow;
+            var seq = reader.GetInt32(2);
+            if (seq > maxSeq) maxSeq = seq;
+            map[uri] = (dt, seq);
+        }
+
+        return (map, maxSeq);
+    }
+
+    public async Task RecordMoodHistoryBatchAsync(
+        string moodKey,
+        IEnumerable<string> trackUris,
+        int nextSeq,
+        CancellationToken cancellationToken = default)
+    {
+        var uris = trackUris.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct(StringComparer.Ordinal).ToList();
+        if (string.IsNullOrWhiteSpace(moodKey) || uris.Count == 0)
+        {
+            return;
+        }
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var tx = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var now = DateTime.UtcNow.ToString("O");
+
+        foreach (var uri in uris)
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.Transaction = (SqliteTransaction)tx;
+            cmd.CommandText = """
+                INSERT INTO SpotifyMoodHistory (MoodKey, TrackUri, LastShownUtc, GenerationSeq)
+                VALUES ($mood, $uri, $at, $seq)
+                ON CONFLICT(MoodKey, TrackUri) DO UPDATE SET
+                    LastShownUtc = excluded.LastShownUtc,
+                    GenerationSeq = excluded.GenerationSeq;
+                """;
+            cmd.Parameters.AddWithValue("$mood", moodKey);
+            cmd.Parameters.AddWithValue("$uri", uri);
+            cmd.Parameters.AddWithValue("$at", now);
+            cmd.Parameters.AddWithValue("$seq", nextSeq);
+            await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SpotifyMoodUserConfig?> GetMoodConfigAsync(
+        string moodKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(moodKey))
+        {
+            return null;
+        }
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT TargetValence, TargetEnergy, TargetMotivation, FamiliarityRatio, Guardrail
+            FROM SpotifyMoodConfig
+            WHERE MoodKey = $mood
+            LIMIT 1;
+            """;
+        cmd.Parameters.AddWithValue("$mood", moodKey);
+
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var guardrail = Enum.TryParse<SpotifyMoodGuardrailTier>(reader.GetString(4), ignoreCase: true, out var g)
+            ? g
+            : SpotifyMoodGuardrailTier.NoHeartbreak;
+
+        return new SpotifyMoodUserConfig(
+            moodKey,
+            reader.GetDouble(0),
+            reader.GetDouble(1),
+            reader.GetDouble(2),
+            reader.GetDouble(3),
+            guardrail);
+    }
+
+    public async Task SaveMoodConfigAsync(
+        SpotifyMoodUserConfig config,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO SpotifyMoodConfig
+                (MoodKey, TargetValence, TargetEnergy, TargetMotivation, FamiliarityRatio, Guardrail, UpdatedAtUtc)
+            VALUES
+                ($mood, $val, $ene, $mot, $fam, $guard, $at)
+            ON CONFLICT(MoodKey) DO UPDATE SET
+                TargetValence = excluded.TargetValence,
+                TargetEnergy = excluded.TargetEnergy,
+                TargetMotivation = excluded.TargetMotivation,
+                FamiliarityRatio = excluded.FamiliarityRatio,
+                Guardrail = excluded.Guardrail,
+                UpdatedAtUtc = excluded.UpdatedAtUtc;
+            """;
+        cmd.Parameters.AddWithValue("$mood", config.MoodKey);
+        cmd.Parameters.AddWithValue("$val", config.TargetValence);
+        cmd.Parameters.AddWithValue("$ene", config.TargetEnergy);
+        cmd.Parameters.AddWithValue("$mot", config.TargetMotivation);
+        cmd.Parameters.AddWithValue("$fam", config.FamiliarityRatio);
+        cmd.Parameters.AddWithValue("$guard", config.Guardrail.ToString());
+        cmd.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ResetMoodLearningAndConfigAsync(
+        string moodKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(moodKey))
+        {
+            return;
+        }
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var tx = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var table in new[] { "SpotifyMoodTagWeights", "SpotifyMoodConfig" })
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.Transaction = (SqliteTransaction)tx;
+            cmd.CommandText = $"DELETE FROM {table} WHERE MoodKey = $mood;";
+            cmd.Parameters.AddWithValue("$mood", moodKey);
+            await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var fbCmd = connection.CreateCommand();
+        fbCmd.Transaction = (SqliteTransaction)tx;
+        fbCmd.CommandText = "DELETE FROM SpotifyMoodFeedback WHERE MoodKey = $mood;";
+        fbCmd.Parameters.AddWithValue("$mood", moodKey);
+        await fbCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static void EnsureProfilesAvatarPathColumn(SqliteConnection connection)

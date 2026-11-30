@@ -566,6 +566,62 @@ public sealed class LastFmService : IDisposable
         return list;
     }
 
+    public async Task<List<string>> GetTrackTopTagsAsync(
+        string artistName,
+        string trackName,
+        CancellationToken cancellationToken)
+    {
+        var apiKey = _database.GetSetting(DatabaseService.KeySpotifyLastFmApiKey)?.Trim();
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(apiKey) ||
+            string.IsNullOrWhiteSpace(artistName) ||
+            string.IsNullOrWhiteSpace(trackName))
+        {
+            return list;
+        }
+
+        try
+        {
+            var url = $"https://ws.audioscrobbler.com/2.0/?method=track.gettoptags&artist={Uri.EscapeDataString(artistName.Trim())}&track={Uri.EscapeDataString(trackName.Trim())}&api_key={Uri.EscapeDataString(apiKey)}&autocorrect=1&format=json";
+            using var resp = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return list;
+            }
+
+            var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("toptags", out var wrap) &&
+                wrap.TryGetProperty("tag", out var arr) &&
+                arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var t in arr.EnumerateArray())
+                {
+                    var name = t.TryGetProperty("name", out var nEl) ? nEl.GetString()?.Trim().ToLowerInvariant() : null;
+                    if (!string.IsNullOrWhiteSpace(name) &&
+                        !string.Equals(name, "seen live", StringComparison.OrdinalIgnoreCase) &&
+                        name.Any(char.IsLetter))
+                    {
+                        list.Add(name);
+                        if (list.Count >= 8)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+        }
+
+        return list;
+    }
+
     public void Dispose()
     {
         if (_disposed)

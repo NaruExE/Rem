@@ -17,7 +17,31 @@ public enum SpotifyDetailPage
     AlbumDetail,
     SavedAlbums,
     TopArtists,
-    RemMix
+    RemMix,
+    Moods
+}
+
+public sealed partial class SpotifyMoodPresetChipViewModel : ObservableObject
+{
+    private readonly Func<string, Task> _onSelect;
+
+    public SpotifyMoodPresetChipViewModel(SpotifyMoodPresetDefinition def, Func<string, Task> onSelect)
+    {
+        Definition = def;
+        AccentBrush = new SolidColorBrush(Color.Parse(def.AccentHex));
+        _onSelect = onSelect;
+    }
+
+    public SpotifyMoodPresetDefinition Definition { get; }
+    public string Key => Definition.Key;
+    public string Title => Definition.Title;
+    public IBrush AccentBrush { get; }
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    [RelayCommand]
+    private Task SelectAsync() => _onSelect(Key);
 }
 
 public sealed partial class SpotifyArtistCardViewModel : ObservableObject, IDisposable
@@ -365,6 +389,12 @@ public sealed partial class SpotifyViewModel
     public ObservableCollection<RemMixCardViewModel> RemMixCards { get; } = [];
     public ObservableCollection<LyricsColorSwatchViewModel> LyricsColorSwatches { get; } = [];
     public ObservableCollection<string> ActiveArtistTags { get; } = [];
+    public ObservableCollection<SpotifyTrackRowViewModel> MoodTracks { get; } = [];
+    public ObservableCollection<SpotifyMoodPresetChipViewModel> MoodPresetChips { get; } = [];
+    public IReadOnlyList<SpotifyMoodGuardrailOption> MoodGuardrailOptions => SpotifyMoodGuardrailOption.All;
+
+    private readonly List<SpotifyTrackItem> _moodReserveTracks = [];
+    private readonly Dictionary<string, SpotifyMoodTrackDebugInfo> _moodDebugByUri = new(StringComparer.Ordinal);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHomeSection))]
@@ -375,6 +405,7 @@ public sealed partial class SpotifyViewModel
     [NotifyPropertyChangedFor(nameof(IsSavedAlbumsSection))]
     [NotifyPropertyChangedFor(nameof(IsTopArtistsSection))]
     [NotifyPropertyChangedFor(nameof(IsRemMixSection))]
+    [NotifyPropertyChangedFor(nameof(IsMoodsSection))]
     [NotifyPropertyChangedFor(nameof(IsActivePlaylistEditable))]
     private SpotifyDetailPage _activeDetailPage = SpotifyDetailPage.None;
 
@@ -383,6 +414,597 @@ public sealed partial class SpotifyViewModel
     public bool IsSavedAlbumsSection => ActiveDetailPage == SpotifyDetailPage.SavedAlbums;
     public bool IsTopArtistsSection => ActiveDetailPage == SpotifyDetailPage.TopArtists;
     public bool IsRemMixSection => ActiveDetailPage == SpotifyDetailPage.RemMix;
+    public bool IsMoodsSection => ActiveDetailPage == SpotifyDetailPage.Moods;
+
+    partial void OnActiveDetailPageChanging(SpotifyDetailPage value)
+    {
+        if (ActiveDetailPage == SpotifyDetailPage.Moods && value != SpotifyDetailPage.Moods)
+        {
+            ClearMoodCollections();
+        }
+    }
+
+    [ObservableProperty]
+    private string _selectedMoodKey = "uplift";
+
+    [ObservableProperty]
+    private string _selectedMoodTitle = "Happy / Uplift";
+
+    [ObservableProperty]
+    private string _selectedMoodSubtitle = "Bright, carefree energy with zero breakup yearning";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedMoodGuardrailDescription))]
+    private SpotifyMoodGuardrailOption? _selectedMoodGuardrailOption;
+
+    public string SelectedMoodGuardrailDescription =>
+        SelectedMoodGuardrailOption?.Description ?? string.Empty;
+
+    [ObservableProperty]
+    private IBrush _selectedMoodAccentBrush = new SolidColorBrush(Color.Parse("#1DB954"));
+
+    [ObservableProperty]
+    private IBrush _selectedMoodHeroGradientBrush = CreateMoodHeroGradient("#1DB954");
+
+    [ObservableProperty]
+    private string _customMoodPrompt = string.Empty;
+
+    [ObservableProperty]
+    private string _moodStatusBanner = "Pick a mood & hit Regenerate";
+
+    [ObservableProperty]
+    private bool _excludeLikedMoodSongs;
+
+    partial void OnExcludeLikedMoodSongsChanged(bool value)
+    {
+        if (_disposed || _isSyncingMoodSettings) return;
+        _database.SaveSetting(DatabaseService.KeySpotifyMoodExcludeLiked, value.ToString());
+        if (IsMoodsSection && _webApi.IsConnected)
+        {
+            _ = RegenerateMoodMixAsync();
+        }
+    }
+
+    [ObservableProperty]
+    private bool _showMoodDebugScores;
+
+    partial void OnShowMoodDebugScoresChanged(bool value)
+    {
+        RefreshMoodRowDebugBadges();
+    }
+
+    [ObservableProperty]
+    private bool _isMoodTuningOpen;
+
+    [ObservableProperty]
+    private bool _isMoodInspectorOpen;
+
+    [ObservableProperty]
+    private double _moodTargetValence = 0.85;
+
+    [ObservableProperty]
+    private double _moodTargetEnergy = 0.75;
+
+    [ObservableProperty]
+    private double _moodTargetMotivation = 0.40;
+
+    [ObservableProperty]
+    private double _moodFamiliarityPercent = 45;
+
+    [ObservableProperty]
+    private string _moodTestQuery = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMoodTestOutput))]
+    private string _moodTestOutput = string.Empty;
+
+    public bool HasMoodTestOutput => !string.IsNullOrEmpty(MoodTestOutput);
+
+    private SpotifyTrackItem? _lastTestedMoodTrack;
+    private bool _isSyncingMoodOnnx;
+    private bool _isSyncingMoodSettings;
+
+    [ObservableProperty]
+    private bool _hasLastTestedMoodTrack;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowDownloadMoodOnnxButton))]
+    [NotifyPropertyChangedFor(nameof(ShowDeleteMoodOnnxButton))]
+    [NotifyPropertyChangedFor(nameof(MoodAiPillText))]
+    private bool _isMoodOnnxDownloaded;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MoodAiPillText))]
+    private bool _isMoodOnnxEnabled = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowDownloadMoodOnnxButton))]
+    [NotifyPropertyChangedFor(nameof(ShowDeleteMoodOnnxButton))]
+    [NotifyPropertyChangedFor(nameof(MoodAiPillText))]
+    private bool _isMoodOnnxDownloading;
+
+    [ObservableProperty]
+    private string _moodOnnxStatusText = "Heuristic v4 active — optional 23 MB offline AI adds semantic understanding";
+
+    [ObservableProperty]
+    private string _moodOnnxButtonLabel = "Enable Offline AI (23 MB)";
+
+    public string MoodAiPillText => IsMoodOnnxDownloading
+        ? "Downloading Offline AI..."
+        : (IsMoodOnnxDownloaded
+            ? (IsMoodOnnxEnabled ? "Offline AI Active" : "Offline AI Paused")
+            : "Enable Offline AI (23 MB)");
+
+    public bool ShowDownloadMoodOnnxButton => !IsMoodOnnxDownloaded;
+    public bool ShowDeleteMoodOnnxButton => IsMoodOnnxDownloaded && !IsMoodOnnxDownloading;
+
+    partial void OnIsMoodOnnxEnabledChanged(bool value)
+    {
+        if (_disposed || _isSyncingMoodOnnx) return;
+        _moodEngine.Onnx.SetEnabled(value);
+        UpdateMoodOnnxStatusLabel();
+    }
+
+    private void InitializeMoodState()
+    {
+        MoodPresetChips.Clear();
+        foreach (var preset in SpotifyMoodEngineService.Presets)
+        {
+            var chip = new SpotifyMoodPresetChipViewModel(preset, SelectMoodPresetAsync)
+            {
+                IsSelected = string.Equals(preset.Key, SelectedMoodKey, StringComparison.OrdinalIgnoreCase)
+            };
+            MoodPresetChips.Add(chip);
+        }
+
+        _isSyncingMoodSettings = true;
+        try
+        {
+            ExcludeLikedMoodSongs = ReadBoolSetting(DatabaseService.KeySpotifyMoodExcludeLiked, false);
+            ApplySelectedMoodBranding(SpotifyMoodEngineService.GetPreset(SelectedMoodKey));
+            SelectedMoodGuardrailOption = SpotifyMoodGuardrailOption.All[0];
+        }
+        finally
+        {
+            _isSyncingMoodSettings = false;
+        }
+
+        RefreshMoodOnnxState();
+    }
+
+    private void ApplySelectedMoodBranding(SpotifyMoodPresetDefinition preset)
+    {
+        var accent = Color.TryParse(preset.AccentHex, out var c) ? c : Color.Parse("#1DB954");
+        SelectedMoodAccentBrush = new SolidColorBrush(accent);
+        SelectedMoodHeroGradientBrush = CreateMoodHeroGradient(preset.AccentHex);
+    }
+
+    private static IBrush CreateMoodHeroGradient(string accentHex)
+    {
+        var accent = Color.TryParse(accentHex, out var c) ? c : Color.Parse("#1DB954");
+        var tinted = Color.FromRgb(
+            (byte)Math.Clamp(12 + accent.R * 0.20, 0, 86),
+            (byte)Math.Clamp(15 + accent.G * 0.20, 0, 86),
+            (byte)Math.Clamp(22 + accent.B * 0.22, 0, 96));
+        return new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops =
+            [
+                new GradientStop(tinted, 0.0),
+                new GradientStop(Color.Parse("#0D1119"), 1.0)
+            ]
+        };
+    }
+
+    private void RefreshMoodOnnxState()
+    {
+        _isSyncingMoodOnnx = true;
+        try
+        {
+            IsMoodOnnxDownloaded = _moodEngine.Onnx.IsModelDownloaded;
+            IsMoodOnnxEnabled = _moodEngine.Onnx.IsEnabled;
+            IsMoodOnnxDownloading = _moodEngine.Onnx.IsDownloading;
+        }
+        finally
+        {
+            _isSyncingMoodOnnx = false;
+        }
+
+        UpdateMoodOnnxStatusLabel();
+    }
+
+    private void UpdateMoodOnnxStatusLabel()
+    {
+        if (IsMoodOnnxDownloading)
+        {
+            return;
+        }
+
+        MoodOnnxButtonLabel = IsMoodOnnxDownloaded ? "Offline AI Ready" : "Download Semantic AI (23 MB)";
+        MoodOnnxStatusText = IsMoodOnnxDownloaded
+            ? (IsMoodOnnxEnabled
+                ? "Offline ONNX AI Ready (0 MB idle · unloads automatically after scan)"
+                : "Offline ONNX AI downloaded (paused — using Heuristic v4)")
+            : "Heuristic v4 active — download 23 MB offline AI for deeper lyrics understanding";
+    }
+
+    [RelayCommand]
+    private async Task SelectMoodsAsync()
+    {
+        if (!_isRestoringNav && ActiveDetailPage != SpotifyDetailPage.Moods)
+        {
+            PushCurrentToNavHistory();
+        }
+
+        ReleaseHomeSectionAssetsIfOnHome();
+        ClearAllCollectionRows();
+        DeselectPlaylists();
+        ActiveDetailPage = SpotifyDetailPage.Moods;
+        RefreshMoodOnnxState();
+        await SyncTuningSlidersFromConfigAsync(SelectedMoodKey);
+        if (MoodTracks.Count == 0 && _webApi.IsConnected)
+        {
+            await RegenerateMoodMixAsync();
+        }
+    }
+
+    private async Task SelectMoodPresetAsync(string key)
+    {
+        var preset = SpotifyMoodEngineService.GetPreset(key);
+        SelectedMoodKey = preset.Key;
+        SelectedMoodTitle = preset.Title;
+        SelectedMoodSubtitle = preset.Subtitle;
+        ApplySelectedMoodBranding(preset);
+        foreach (var chip in MoodPresetChips)
+        {
+            chip.IsSelected = string.Equals(chip.Key, preset.Key, StringComparison.OrdinalIgnoreCase);
+        }
+
+        await SyncTuningSlidersFromConfigAsync(preset.Key);
+        await RegenerateMoodMixAsync();
+    }
+
+    private async Task SyncTuningSlidersFromConfigAsync(string moodKey)
+    {
+        try
+        {
+            var cfg = await _moodEngine.GetEffectiveConfigAsync(moodKey);
+            if (_disposed) return;
+            MoodTargetValence = cfg.TargetValence;
+            MoodTargetEnergy = cfg.TargetEnergy;
+            MoodTargetMotivation = cfg.TargetMotivation;
+            MoodFamiliarityPercent = Math.Round(cfg.FamiliarityRatio * 100.0);
+            SelectedMoodGuardrailOption = SpotifyMoodGuardrailOption.All.FirstOrDefault(o => o.Tier == cfg.Guardrail)
+                ?? SpotifyMoodGuardrailOption.All[0];
+        }
+        catch
+        {
+        }
+    }
+
+    [RelayCommand]
+    private async Task RegenerateMoodMixAsync()
+    {
+        if (_disposed) return;
+        if (!_webApi.IsConnected)
+        {
+            FeedMessage = "Connect Spotify Web API (PKCE) in Settings → Spotify & APIs to build Mood Mixes.";
+            return;
+        }
+
+        var ct = ResetWorkToken();
+        IsBusy = true;
+        ListFadeOpacity = 0.4;
+        FeedMessage = string.Empty;
+        var tier = SelectedMoodGuardrailOption?.Tier ?? SpotifyMoodGuardrailTier.NoHeartbreak;
+
+        try
+        {
+            MoodStatusBanner = $"Screening & finding tracks for {SelectedMoodTitle}...";
+            var result = await _moodEngine.GenerateMoodMixAsync(
+                SelectedMoodKey,
+                tier,
+                CustomMoodPrompt,
+                excludeLikedSongs: ExcludeLikedMoodSongs,
+                targetCount: 25,
+                ct);
+
+            if (_disposed || ct.IsCancellationRequested) return;
+
+            ClearMoodCollections();
+            _moodReserveTracks.AddRange(result.ReserveTracks);
+            foreach (var kv in result.DebugByUri)
+            {
+                _moodDebugByUri[kv.Key] = kv.Value;
+            }
+
+            _soloist.RememberTrackMetadata(result.Tracks);
+            _soloist.RememberTrackMetadata(result.ReserveTracks);
+
+            for (var i = 0; i < result.Tracks.Count; i++)
+            {
+                var tr = result.Tracks[i];
+                var row = new SpotifyTrackRowViewModel(i + 1, tr, ShowTrackCovers, PlayTrackItemAsync, ToggleRowLikeAsync);
+                if (ShowMoodDebugScores && _moodDebugByUri.TryGetValue(tr.Uri, out var dbg))
+                {
+                    row.DebugBadgeText = dbg.Summary;
+                }
+
+                MoodTracks.Add(row);
+            }
+
+            MoodStatusBanner = result.StatsSummary;
+            ListFadeOpacity = 1.0;
+
+            if (MoodTracks.Count == 0)
+            {
+                FeedMessage = "No tracks passed the current strictness filter. Try lowering the guardrail tier or tuning weights.";
+            }
+            else
+            {
+                var rows = MoodTracks.ToList();
+                _ = SyncRowLikedStatesAsync(rows);
+                if (ShowTrackCovers)
+                {
+                    _ = LoadRowCoversAsync(rows);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            FeedMessage = ex.Message;
+            MoodStatusBanner = "Mood generation failed.";
+            _actionLog.Log("Warning", $"Mood generation failed: {ex.Message}");
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                IsBusy = false;
+                ListFadeOpacity = 1.0;
+            }
+        }
+    }
+
+    [RelayCommand]
+    private async Task PlayMoodMixAsync()
+    {
+        var items = MoodTracks.Select(r => r.Item).ToList();
+        if (items.Count > 0)
+        {
+            await _soloist.PlayTrackListAsync(items, 0);
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleMoodTuning()
+    {
+        IsMoodTuningOpen = !IsMoodTuningOpen;
+        if (IsMoodTuningOpen) IsMoodInspectorOpen = false;
+    }
+
+    [RelayCommand]
+    private void ToggleMoodInspector()
+    {
+        IsMoodInspectorOpen = !IsMoodInspectorOpen;
+        if (IsMoodInspectorOpen) IsMoodTuningOpen = false;
+    }
+
+    [RelayCommand]
+    private Task SaveMoodMixToSpotifyAsync()
+    {
+        var tracks = MoodTracks.Select(t => t.Item).ToList();
+        var title = string.IsNullOrWhiteSpace(SelectedMoodTitle) ? "REM Mood Mix" : $"REM · {SelectedMoodTitle}";
+        var desc = $"Generated by REM Mood Mixes · {SelectedMoodSubtitle}";
+        return SaveTracksAsSpotifyPlaylistAsync(title, desc, tracks);
+    }
+
+    [RelayCommand]
+    private async Task SaveMoodTuningAndRegenerateAsync()
+    {
+        var tier = SelectedMoodGuardrailOption?.Tier ?? SpotifyMoodGuardrailTier.NoHeartbreak;
+        var cfg = new SpotifyMoodUserConfig(
+            SelectedMoodKey,
+            Math.Clamp(MoodTargetValence, -1.0, 1.0),
+            Math.Clamp(MoodTargetEnergy, 0.0, 1.0),
+            Math.Clamp(MoodTargetMotivation, 0.0, 1.0),
+            Math.Clamp(MoodFamiliarityPercent / 100.0, 0.0, 1.0),
+            tier);
+        await _moodEngine.SaveConfigAsync(cfg);
+        IsMoodTuningOpen = false;
+        await RegenerateMoodMixAsync();
+    }
+
+    [RelayCommand]
+    private async Task ResetMoodLearningAsync()
+    {
+        await _moodEngine.ResetMoodLearningAsync(SelectedMoodKey);
+        await SyncTuningSlidersFromConfigAsync(SelectedMoodKey);
+        ShowToast($"Reset {SelectedMoodTitle} defaults & learned tag weights");
+        await RegenerateMoodMixAsync();
+    }
+
+    [RelayCommand]
+    private async Task DownloadMoodOnnxAsync()
+    {
+        if (_disposed || IsMoodOnnxDownloading) return;
+
+        IsMoodOnnxDownloading = true;
+        MoodOnnxButtonLabel = "Downloading...";
+        MoodOnnxStatusText = "Downloading offline ONNX Semantic AI (0%)...";
+
+        var progress = new Progress<double>(pct =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed || !IsMoodOnnxDownloading) return;
+                var percent = Math.Clamp((int)Math.Round(pct * 100.0), 0, 100);
+                MoodOnnxStatusText = $"Downloading offline ONNX Semantic AI ({percent}%)...";
+            });
+        });
+
+        try
+        {
+            await _moodEngine.Onnx.DownloadModelAsync(progress);
+            if (_disposed) return;
+            IsMoodOnnxDownloading = false;
+            RefreshMoodOnnxState();
+            ShowToast("ONNX Semantic AI ready (0 MB idle RAM)");
+        }
+        catch (Exception ex)
+        {
+            if (_disposed) return;
+            IsMoodOnnxDownloading = false;
+            RefreshMoodOnnxState();
+            MoodOnnxStatusText = $"Download failed: {ex.Message}";
+            ShowToast("Failed to download ONNX model");
+        }
+    }
+
+    [RelayCommand]
+    private void DeleteMoodOnnx()
+    {
+        if (_disposed || IsMoodOnnxDownloading) return;
+        _moodEngine.Onnx.DeleteModel();
+        RefreshMoodOnnxState();
+        ShowToast("Removed offline ONNX model files");
+    }
+
+    [RelayCommand]
+    private async Task AllowLastTestedMoodTrackAsync()
+    {
+        if (_disposed || _lastTestedMoodTrack is null) return;
+        var track = _lastTestedMoodTrack;
+        await _moodEngine.RecordFeedbackAsync(SelectedMoodKey, track, "allow_mood");
+        ShowToast($"Always allowed '{track.Name}' in {SelectedMoodTitle}");
+        await TestSingleMoodSongAsync();
+    }
+
+    [RelayCommand]
+    private async Task TestSingleMoodSongAsync()
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(MoodTestQuery)) return;
+        IsBusy = true;
+        try
+        {
+            var tier = SelectedMoodGuardrailOption?.Tier ?? SpotifyMoodGuardrailTier.NoHeartbreak;
+            var (track, _, report) = await _moodEngine.TestSingleTrackAsync(MoodTestQuery, SelectedMoodKey, tier);
+            _lastTestedMoodTrack = track;
+            HasLastTestedMoodTrack = track is not null;
+            MoodTestOutput = report;
+        }
+        catch (Exception ex)
+        {
+            _lastTestedMoodTrack = null;
+            HasLastTestedMoodTrack = false;
+            MoodTestOutput = $"Test error: {ex.Message}";
+        }
+        finally
+        {
+            if (!_disposed) IsBusy = false;
+        }
+    }
+
+    public async Task MoodAllowTrackAsync(SpotifyTrackRowViewModel row)
+    {
+        await _moodEngine.RecordFeedbackAsync(SelectedMoodKey, row.Item, "allow_mood");
+        ShowToast($"Always allowed '{row.Title}' in {SelectedMoodTitle}");
+    }
+
+    public async Task MoodBoostTrackAsync(SpotifyTrackRowViewModel row)
+    {
+        await _moodEngine.RecordFeedbackAsync(SelectedMoodKey, row.Item, "boost_mood");
+        ShowToast($"Boosted '{row.Title}' & learned preferred tags for {SelectedMoodTitle}");
+        await SyncTuningSlidersFromConfigAsync(SelectedMoodKey);
+    }
+
+    public async Task MoodRemoveTrackAsync(SpotifyTrackRowViewModel row)
+    {
+        await _moodEngine.RecordFeedbackAsync(SelectedMoodKey, row.Item, "exclude_mood");
+        ReplaceMoodRowFromReserve(row);
+        ShowToast($"Removed '{row.Title}' from {SelectedMoodTitle} & lowered its tag weight");
+    }
+
+    public async Task MoodBlockTrackGlobalAsync(SpotifyTrackRowViewModel row)
+    {
+        await _moodEngine.RecordFeedbackAsync(SelectedMoodKey, row.Item, "exclude_global");
+        ReplaceMoodRowFromReserve(row);
+        ShowToast($"Blocked '{row.Title}' from all future mood mixes");
+    }
+
+    public async Task MoodExcludeArtistAsync(SpotifyTrackRowViewModel row)
+    {
+        var primaryArtist = row.Artists.Split(',')[0].Trim();
+        await _moodEngine.RecordFeedbackAsync(SelectedMoodKey, row.Item, "exclude_artist_mood");
+        var matching = MoodTracks
+            .Where(r => r.Artists.Split(',')[0].Trim().Equals(primaryArtist, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var m in matching)
+        {
+            ReplaceMoodRowFromReserve(m);
+        }
+
+        ShowToast($"Excluded '{primaryArtist}' from {SelectedMoodTitle}");
+    }
+
+    private void ReplaceMoodRowFromReserve(SpotifyTrackRowViewModel row)
+    {
+        var idx = MoodTracks.IndexOf(row);
+        if (idx < 0) return;
+
+        MoodTracks.RemoveAt(idx);
+        row.Dispose();
+
+        while (_moodReserveTracks.Count > 0)
+        {
+            var next = _moodReserveTracks[0];
+            _moodReserveTracks.RemoveAt(0);
+            if (MoodTracks.Any(r => string.Equals(r.Item.Uri, next.Uri, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            var replacement = new SpotifyTrackRowViewModel(idx + 1, next, ShowTrackCovers, PlayTrackItemAsync, ToggleRowLikeAsync);
+            if (ShowMoodDebugScores && _moodDebugByUri.TryGetValue(next.Uri, out var dbg))
+            {
+                replacement.DebugBadgeText = dbg.Summary;
+            }
+
+            MoodTracks.Insert(idx, replacement);
+            if (ShowTrackCovers)
+            {
+                _ = LoadRowCoversAsync([replacement], resetExisting: false);
+            }
+            break;
+        }
+
+        ClearUnusedSharedCovers(null);
+    }
+
+    private void RefreshMoodRowDebugBadges()
+    {
+        foreach (var row in MoodTracks)
+        {
+            row.DebugBadgeText = ShowMoodDebugScores && _moodDebugByUri.TryGetValue(row.Item.Uri, out var dbg)
+                ? dbg.Summary
+                : string.Empty;
+        }
+    }
+
+    private void ClearMoodCollections()
+    {
+        ClearTrackCollection(MoodTracks);
+        _moodReserveTracks.Clear();
+        _moodDebugByUri.Clear();
+        _lastTestedMoodTrack = null;
+        HasLastTestedMoodTrack = false;
+        _moodEngine.UnloadOnnxSession();
+    }
     public bool IsActivePlaylistEditable =>
         ActiveSection == SpotifyNavSection.Playlist &&
         ActiveDetailPage == SpotifyDetailPage.None &&
@@ -859,6 +1481,9 @@ public sealed partial class SpotifyViewModel
                     break;
                 case SpotifyDetailPage.TopArtists:
                     await SelectTopArtistsAsync();
+                    break;
+                case SpotifyDetailPage.Moods:
+                    await SelectMoodsAsync();
                     break;
                 default:
                     ActiveDetailPage = SpotifyDetailPage.None;
@@ -1661,18 +2286,27 @@ public sealed partial class SpotifyViewModel
     }
 
     [RelayCommand]
-    private async Task SaveActiveMixToSpotifyAsync()
+    private Task SaveActiveMixToSpotifyAsync()
     {
-        if (!_webApi.IsConnected || DetailTracks.Count == 0)
+        var name = string.IsNullOrWhiteSpace(ActiveMixTitle) ? "REM Mix" : ActiveMixTitle;
+        var tracks = DetailTracks.Select(t => t.Item).ToList();
+        return SaveTracksAsSpotifyPlaylistAsync(name, $"Generated by REM · {ActiveMixSubtitle}", tracks);
+    }
+
+    private async Task SaveTracksAsSpotifyPlaylistAsync(
+        string name,
+        string description,
+        IReadOnlyList<SpotifyTrackItem> tracks)
+    {
+        if (!_webApi.IsConnected || tracks.Count == 0)
         {
-            ShowToast("Play or open a mix with tracks first");
+            ShowToast("Generate or open a mix with tracks first");
             return;
         }
 
-        var name = string.IsNullOrWhiteSpace(ActiveMixTitle) ? "REM Mix" : ActiveMixTitle;
         var (created, needsReauth, err) = await _webApi.CreatePlaylistAsync(
             name,
-            $"Generated by REM · {ActiveMixSubtitle}",
+            description,
             isPublic: false,
             CancellationToken.None);
 
@@ -1689,7 +2323,7 @@ public sealed partial class SpotifyViewModel
             return;
         }
 
-        var uris = DetailTracks.Select(t => t.Item.Uri).Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+        var uris = tracks.Select(t => t.Uri).Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
         var (added, addErr) = await _webApi.AddTracksToPlaylistAsync(created.Id, uris, CancellationToken.None);
         if (added)
         {
@@ -2238,6 +2872,7 @@ public sealed partial class SpotifyViewModel
         ClearAlbumCards(SearchAlbums);
         ClearPlaylistCards(SearchPlaylists);
         ClearDetailCollections();
+        ClearMoodCollections();
     }
 
     public void ReleaseTransientAssets()
@@ -2251,6 +2886,7 @@ public sealed partial class SpotifyViewModel
         ClearAllCollectionRows();
         ClearTrackCollection(SearchTracks);
         DisposeExtendedAssets();
+        ClearMoodCollections();
         ClearUnusedSharedCovers(null);
         MemoryTrimService.ScheduleTrim();
     }
@@ -2263,7 +2899,7 @@ public sealed partial class SpotifyViewModel
         }
 
         var keep = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var col in new[] { FypTracks, HomeRecentTracks, SearchTracks, CollectionTracks, DetailTracks })
+        foreach (var col in new[] { FypTracks, HomeRecentTracks, SearchTracks, CollectionTracks, DetailTracks, MoodTracks })
         {
             if (cleared is not null && ReferenceEquals(col, cleared))
             {

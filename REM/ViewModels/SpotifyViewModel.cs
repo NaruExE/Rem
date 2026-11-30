@@ -67,7 +67,12 @@ public sealed partial class SpotifyTrackRowViewModel : ObservableObject, IDispos
     [NotifyPropertyChangedFor(nameof(LikeMenuHeader))]
     private bool _isLiked;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDebugBadge))]
+    private string _debugBadgeText = string.Empty;
+
     public bool HasCover => ShowCover && CoverBitmap is not null;
+    public bool HasDebugBadge => !string.IsNullOrEmpty(DebugBadgeText);
     public string LikeTooltip => IsLiked ? "Remove from Liked Songs" : "Save to Liked Songs";
     public string LikeMenuHeader => IsLiked ? "Remove from Liked Songs" : "Save to Liked Songs";
 
@@ -274,6 +279,7 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
     private readonly LastFmService _lastFm;
     private readonly LrclibService _lrclib;
     private readonly RemMixGeneratorService _mixGenerator;
+    private readonly SpotifyMoodEngineService _moodEngine;
     private readonly IDownloadDispatcher? _downloadDispatcher;
     private readonly Action _onOpenSettings;
     private readonly DispatcherTimer _positionTimer;
@@ -316,6 +322,7 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
         LastFmService lastFm,
         LrclibService lrclib,
         RemMixGeneratorService mixGenerator,
+        SpotifyMoodEngineService moodEngine,
         IDownloadDispatcher? downloadDispatcher,
         Action onOpenSettings)
     {
@@ -329,6 +336,7 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
         _lastFm = lastFm;
         _lrclib = lrclib;
         _mixGenerator = mixGenerator;
+        _moodEngine = moodEngine;
         _downloadDispatcher = downloadDispatcher;
         _onOpenSettings = onOpenSettings;
 
@@ -336,6 +344,7 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
         AmbientGlowBrush = DefaultAmbientGlow;
         InitializeLyricsCustomization();
         SeedRemMixCards();
+        InitializeMoodState();
         ApplyDisplaySettings(triggerReload: false);
 
         var savedVol = int.TryParse(_database.GetSetting(DatabaseService.KeySpotifyVolume), out var v) ? Math.Clamp(v, 0, 100) : 80;
@@ -983,14 +992,16 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task PlayActiveCollectionAsync()
     {
-        var items = ActiveDetailPage != SpotifyDetailPage.None
-            ? DetailTracks.Select(r => r.Item).ToList()
-            : ActiveSection switch
-            {
-                SpotifyNavSection.HomeFyp => FypTracks.Select(r => r.Item).ToList(),
-                SpotifyNavSection.Search => SearchTracks.Select(r => r.Item).ToList(),
-                _ => CollectionTracks.Select(r => r.Item).ToList()
-            };
+        var items = ActiveDetailPage == SpotifyDetailPage.Moods
+            ? MoodTracks.Select(r => r.Item).ToList()
+            : ActiveDetailPage != SpotifyDetailPage.None
+                ? DetailTracks.Select(r => r.Item).ToList()
+                : ActiveSection switch
+                {
+                    SpotifyNavSection.HomeFyp => FypTracks.Select(r => r.Item).ToList(),
+                    SpotifyNavSection.Search => SearchTracks.Select(r => r.Item).ToList(),
+                    _ => CollectionTracks.Select(r => r.Item).ToList()
+                };
 
         if (items.Count > 0)
         {
@@ -1986,17 +1997,19 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
             await Task.Delay(500);
         }
 
-        var activeList = ActiveDetailPage != SpotifyDetailPage.None
-            ? DetailTracks.Select(r => r.Item).ToList()
-            : ActiveSection switch
-            {
-                SpotifyNavSection.HomeFyp => HomeRecentTracks.Any(r => string.Equals(r.Item.Uri, item.Uri, StringComparison.Ordinal)) &&
-                                             !FypTracks.Any(r => string.Equals(r.Item.Uri, item.Uri, StringComparison.Ordinal))
-                    ? HomeRecentTracks.Select(r => r.Item).ToList()
-                    : FypTracks.Select(r => r.Item).ToList(),
-                SpotifyNavSection.Search => SearchTracks.Select(r => r.Item).ToList(),
-                _ => CollectionTracks.Select(r => r.Item).ToList()
-            };
+        var activeList = ActiveDetailPage == SpotifyDetailPage.Moods
+            ? MoodTracks.Select(r => r.Item).ToList()
+            : ActiveDetailPage != SpotifyDetailPage.None
+                ? DetailTracks.Select(r => r.Item).ToList()
+                : ActiveSection switch
+                {
+                    SpotifyNavSection.HomeFyp => HomeRecentTracks.Any(r => string.Equals(r.Item.Uri, item.Uri, StringComparison.Ordinal)) &&
+                                                 !FypTracks.Any(r => string.Equals(r.Item.Uri, item.Uri, StringComparison.Ordinal))
+                        ? HomeRecentTracks.Select(r => r.Item).ToList()
+                        : FypTracks.Select(r => r.Item).ToList(),
+                    SpotifyNavSection.Search => SearchTracks.Select(r => r.Item).ToList(),
+                    _ => CollectionTracks.Select(r => r.Item).ToList()
+                };
 
         var idx = activeList.FindIndex(t => string.Equals(t.Uri, item.Uri, StringComparison.Ordinal));
         var ok = idx >= 0
@@ -2697,7 +2710,7 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
 
         LoadLyricsCustomizationFromSettings();
 
-        foreach (var row in FypTracks.Concat(HomeRecentTracks).Concat(SearchTracks).Concat(_allCollectionRows).Concat(DetailTracks))
+        foreach (var row in FypTracks.Concat(HomeRecentTracks).Concat(SearchTracks).Concat(_allCollectionRows).Concat(DetailTracks).Concat(MoodTracks))
         {
             row.ShowCover = showCovers;
             if (!showCovers)
@@ -2795,14 +2808,16 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
 
         if (showCovers)
         {
-            var activeRows = ActiveDetailPage != SpotifyDetailPage.None
-                ? DetailTracks.ToList()
-                : ActiveSection switch
-                {
-                    SpotifyNavSection.HomeFyp => (IsHomeShelvesLayout ? FypTracks.Concat(HomeRecentTracks) : FypTracks).ToList(),
-                    SpotifyNavSection.Search => SearchTracks.ToList(),
-                    _ => CollectionTracks.ToList()
-                };
+            var activeRows = ActiveDetailPage == SpotifyDetailPage.Moods
+                ? MoodTracks.ToList()
+                : ActiveDetailPage != SpotifyDetailPage.None
+                    ? DetailTracks.ToList()
+                    : ActiveSection switch
+                    {
+                        SpotifyNavSection.HomeFyp => (IsHomeShelvesLayout ? FypTracks.Concat(HomeRecentTracks) : FypTracks).ToList(),
+                        SpotifyNavSection.Search => SearchTracks.ToList(),
+                        _ => CollectionTracks.ToList()
+                    };
             if (activeRows.Any(r => r.CoverBitmap is null && !string.IsNullOrWhiteSpace(r.Item.AlbumCoverUrl)))
             {
                 var targetWidth = (IsHomeSection && IsHomeShelvesLayout) ? _homeCoverDecodeWidth : 44;
@@ -2866,7 +2881,7 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
             IsCurrentTrackLiked = liked;
         }
 
-        foreach (var row in FypTracks.Concat(HomeRecentTracks).Concat(SearchTracks).Concat(_allCollectionRows).Concat(DetailTracks))
+        foreach (var row in FypTracks.Concat(HomeRecentTracks).Concat(SearchTracks).Concat(_allCollectionRows).Concat(DetailTracks).Concat(MoodTracks))
         {
             if (string.Equals(row.Item.Uri, trackUri, StringComparison.Ordinal))
             {

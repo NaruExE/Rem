@@ -132,6 +132,11 @@
                          Classes="muted"
                          FontSize="11"
                          TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding DebugBadgeText}"
+                         Foreground="{DynamicResource PrimaryAccentBrush}"
+                         FontSize="10"
+                         TextWrapping="Wrap"
+                         IsVisible="{Binding HasDebugBadge}" />
             </StackPanel>
           </Button>
 
@@ -247,6 +252,15 @@
                 <StackPanel Orientation="Horizontal" Spacing="9">
                   <PathIcon Data="{x:Static svc:IconCatalog.Sparkles}" Width="14" Height="14" />
                   <TextBlock Text="Home / FYP" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button Classes="sidebar-tab"
+                      Classes.active="{Binding IsMoodsSection}"
+                      Command="{Binding SelectMoodsCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="9">
+                  <PathIcon Data="{x:Static svc:IconCatalog.Compass}" Width="14" Height="14" />
+                  <TextBlock Text="Mood Mixes" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
 
@@ -1157,6 +1171,306 @@
                 </Border>
 
                 <ItemsControl ItemsSource="{Binding DetailTracks}"
+                              Opacity="{Binding ListFadeOpacity}"
+                              ItemTemplate="{StaticResource SpotifyTrackRowTemplate}">
+                  <ItemsControl.Transitions>
+                    <Transitions>
+                      <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                    </Transitions>
+                  </ItemsControl.Transitions>
+                </ItemsControl>
+              </StackPanel>
+
+              <!-- SECTION: MOOD MIXES -->
+              <StackPanel Spacing="12" IsVisible="{Binding IsMoodsSection}">
+                <!-- Hero Card -->
+                <Border Classes="rem-card" Padding="0" ClipToBounds="True">
+                  <Grid RowDefinitions="3,*">
+                    <Border Grid.Row="0" Background="{Binding SelectedMoodAccentBrush}" />
+                    <Border Grid.Row="1" Background="{Binding SelectedMoodHeroGradientBrush}" Padding="16,14">
+                      <StackPanel Spacing="14">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                          <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,12,0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <TextBlock Text="MOOD MIX"
+                                         Foreground="{Binding SelectedMoodAccentBrush}"
+                                         FontSize="10"
+                                         FontWeight="Bold"
+                                         VerticalAlignment="Center" />
+                              <Border Background="{DynamicResource SurfaceAltBrush}"
+                                      BorderBrush="{DynamicResource BorderSoftBrush}"
+                                      BorderThickness="1"
+                                      CornerRadius="999"
+                                      Padding="8,2"
+                                      IsVisible="{Binding IsMoodOnnxDownloaded}">
+                                <TextBlock Text="{Binding MoodAiPillText}" Classes="muted" FontSize="10" FontWeight="SemiBold" />
+                              </Border>
+                              <Button Classes="rem-soft"
+                                      Command="{Binding DownloadMoodOnnxCommand}"
+                                      IsVisible="{Binding ShowDownloadMoodOnnxButton}"
+                                      IsEnabled="{Binding !IsMoodOnnxDownloading}"
+                                      Content="{Binding MoodAiPillText}"
+                                      Padding="9,2"
+                                      FontSize="10" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding SelectedMoodTitle}" FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding SelectedMoodSubtitle}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                          </StackPanel>
+
+                          <Button Grid.Column="1"
+                                  Classes="rem-soft"
+                                  Command="{Binding SaveMoodMixToSpotifyCommand}"
+                                  IsEnabled="{Binding !IsBusy}"
+                                  Content="Save Playlist"
+                                  Margin="0,0,6,0"
+                                  VerticalAlignment="Center" />
+
+                          <Button Grid.Column="2"
+                                  Classes="rem-soft"
+                                  Command="{Binding RegenerateMoodMixCommand}"
+                                  IsEnabled="{Binding !IsBusy}"
+                                  Margin="0,0,6,0"
+                                  VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                              <PathIcon Data="{x:Static svc:IconCatalog.Refresh}" Width="13" Height="13" />
+                              <TextBlock Text="Regenerate" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Button>
+
+                          <Button Grid.Column="3"
+                                  Classes="rem-primary"
+                                  Command="{Binding PlayMoodMixCommand}"
+                                  VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                              <PathIcon Data="{x:Static svc:IconCatalog.Play}" Foreground="{DynamicResource TextOnAccentBrush}" Width="13" Height="13" />
+                              <TextBlock Text="Play Mix" Foreground="{DynamicResource TextOnAccentBrush}" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Button>
+                        </Grid>
+
+                        <!-- Mood Presets -->
+                        <ItemsControl ItemsSource="{Binding MoodPresetChips}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:SpotifyMoodPresetChipViewModel">
+                              <Button Classes="sidebar-tab"
+                                      Classes.active="{Binding IsSelected}"
+                                      Command="{Binding SelectCommand}"
+                                      Padding="12,6"
+                                      Margin="0,0,6,6">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                  <Border Width="8" Height="8" CornerRadius="4" Background="{Binding AccentBrush}" VerticalAlignment="Center" />
+                                  <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                </Border>
+
+                <!-- Filter & Controls Card -->
+                <Border Classes="rem-card" Padding="14,12">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="Filter" Classes="muted" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <ComboBox Classes="rem"
+                                  ItemsSource="{Binding MoodGuardrailOptions}"
+                                  SelectedItem="{Binding SelectedMoodGuardrailOption}"
+                                  MinWidth="245" />
+                      </StackPanel>
+
+                      <CheckBox Grid.Column="1"
+                                IsChecked="{Binding ExcludeLikedMoodSongs, Mode=TwoWay}"
+                                Content="Hide Liked Songs (Discover New)"
+                                FontSize="12"
+                                VerticalAlignment="Center"
+                                Margin="0,0,10,0" />
+
+                      <Button Grid.Column="2"
+                              Classes="sidebar-tab"
+                              Classes.active="{Binding IsMoodTuningOpen}"
+                              Command="{Binding ToggleMoodTuningCommand}"
+                              Content="Tune"
+                              Padding="11,6"
+                              FontSize="11"
+                              Margin="0,0,6,0"
+                              VerticalAlignment="Center" />
+
+                      <Button Grid.Column="3"
+                              Classes="sidebar-tab"
+                              Classes.active="{Binding IsMoodInspectorOpen}"
+                              Command="{Binding ToggleMoodInspectorCommand}"
+                              Content="Inspector"
+                              Padding="11,6"
+                              FontSize="11"
+                              VerticalAlignment="Center" />
+                    </Grid>
+
+                    <TextBlock Text="{Binding SelectedMoodGuardrailDescription}"
+                               Classes="muted"
+                               FontSize="11"
+                               TextWrapping="Wrap" />
+
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBox Grid.Column="0"
+                               Classes="rem"
+                               Watermark="Tweak the vibe (e.g. phonk, funk, upbeat, calm, synthwave)..."
+                               Text="{Binding CustomMoodPrompt}"
+                               Margin="0,0,12,0">
+                        <TextBox.KeyBindings>
+                          <KeyBinding Gesture="Enter" Command="{Binding RegenerateMoodMixCommand}" />
+                        </TextBox.KeyBindings>
+                      </TextBox>
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding MoodStatusBanner}"
+                                 Classes="muted"
+                                 FontSize="11"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+
+                    <!-- Tunable Mood Weights Panel -->
+                    <Border Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource BorderSoftBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource ControlCornerRadius}"
+                            Padding="12"
+                            IsVisible="{Binding IsMoodTuningOpen}">
+                      <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto,Auto">
+                          <TextBlock Grid.Column="0" Text="MOOD TARGET WEIGHTS (AUTO-ADAPTS AS YOU BOOST / HIDE)" Classes="muted" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" />
+                          <Button Grid.Column="1" Classes="rem-soft" Command="{Binding ResetMoodLearningCommand}" Content="Reset Defaults &amp; Tags" Padding="9,4" FontSize="11" Margin="0,0,6,0" />
+                          <Button Grid.Column="2" Classes="rem-primary" Command="{Binding SaveMoodTuningAndRegenerateCommand}" Content="Apply &amp; Regenerate" Padding="10,4" FontSize="11" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,*,*,*">
+                          <StackPanel Grid.Column="0" Spacing="3" Margin="0,0,10,0">
+                            <TextBlock Text="{Binding MoodTargetValence, StringFormat='Brightness (V): {0:+0.00;-0.00;0.00}'}" Classes="muted" FontSize="11" />
+                            <Slider Minimum="-1" Maximum="1" Value="{Binding MoodTargetValence}" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="1" Spacing="3" Margin="0,0,10,0">
+                            <TextBlock Text="{Binding MoodTargetEnergy, StringFormat='Energy (E): {0:0.00}'}" Classes="muted" FontSize="11" />
+                            <Slider Minimum="0" Maximum="1" Value="{Binding MoodTargetEnergy}" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Spacing="3" Margin="0,0,10,0">
+                            <TextBlock Text="{Binding MoodTargetMotivation, StringFormat='Motivation (M): {0:0.00}'}" Classes="muted" FontSize="11" />
+                            <Slider Minimum="0" Maximum="1" Value="{Binding MoodTargetMotivation}" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="3" Spacing="3">
+                            <TextBlock Text="{Binding MoodFamiliarityPercent, StringFormat='My Taste %: {0:0}%'}" Classes="muted" FontSize="11" />
+                            <Slider Minimum="0" Maximum="100" Value="{Binding MoodFamiliarityPercent}" />
+                          </StackPanel>
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+
+                    <!-- Collapsible Inspector & Offline AI Panel -->
+                    <Border Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource BorderSoftBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{DynamicResource ControlCornerRadius}"
+                            Padding="12"
+                            IsVisible="{Binding IsMoodInspectorOpen}">
+                      <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                          <TextBlock Grid.Column="0"
+                                     Text="{Binding MoodOnnxStatusText}"
+                                     Classes="muted"
+                                     FontSize="11"
+                                     TextWrapping="Wrap"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,10,0" />
+
+                          <CheckBox Grid.Column="1"
+                                    IsChecked="{Binding ShowMoodDebugScores, Mode=TwoWay}"
+                                    Content="Debug Scores"
+                                    FontSize="11"
+                                    Margin="0,0,10,0"
+                                    VerticalAlignment="Center" />
+
+                          <CheckBox Grid.Column="2"
+                                    IsChecked="{Binding IsMoodOnnxEnabled, Mode=TwoWay}"
+                                    IsVisible="{Binding IsMoodOnnxDownloaded}"
+                                    Content="Use ONNX AI"
+                                    FontSize="11"
+                                    Margin="0,0,8,0"
+                                    VerticalAlignment="Center" />
+
+                          <Button Grid.Column="3"
+                                  Classes="rem-soft"
+                                  Command="{Binding DownloadMoodOnnxCommand}"
+                                  IsVisible="{Binding ShowDownloadMoodOnnxButton}"
+                                  IsEnabled="{Binding !IsMoodOnnxDownloading}"
+                                  Content="{Binding MoodOnnxButtonLabel}"
+                                  Padding="10,4"
+                                  FontSize="11"
+                                  VerticalAlignment="Center" />
+
+                          <Button Grid.Column="4"
+                                  Classes="rem-soft"
+                                  Command="{Binding DeleteMoodOnnxCommand}"
+                                  IsVisible="{Binding ShowDeleteMoodOnnxButton}"
+                                  Content="Remove Model"
+                                  Padding="8,4"
+                                  FontSize="10"
+                                  VerticalAlignment="Center" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBox Grid.Column="0"
+                                   Classes="rem"
+                                   Watermark="Test any song live (e.g. Just Dance Lady Gaga, Lucky Crying City)..."
+                                   Text="{Binding MoodTestQuery}"
+                                   Margin="0,0,8,0">
+                            <TextBox.KeyBindings>
+                              <KeyBinding Gesture="Enter" Command="{Binding TestSingleMoodSongCommand}" />
+                            </TextBox.KeyBindings>
+                          </TextBox>
+                          <Button Grid.Column="1"
+                                  Classes="rem-soft"
+                                  Command="{Binding TestSingleMoodSongCommand}"
+                                  IsEnabled="{Binding !IsBusy}"
+                                  Content="Analyze Song" />
+                        </Grid>
+
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderSoftBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{DynamicResource ControlCornerRadius}"
+                                Padding="10"
+                                IsVisible="{Binding HasMoodTestOutput}">
+                          <StackPanel Spacing="6">
+                            <TextBlock Text="{Binding MoodTestOutput}" FontSize="11" TextWrapping="Wrap" />
+                            <Button Classes="rem-soft"
+                                    Command="{Binding AllowLastTestedMoodTrackCommand}"
+                                    IsVisible="{Binding HasLastTestedMoodTrack}"
+                                    Content="Always Allow in Current Mood (Bypass Filter)"
+                                    HorizontalAlignment="Left"
+                                    Padding="9,4"
+                                    FontSize="11" />
+                          </StackPanel>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+
+                    <ProgressBar Height="3"
+                                 IsIndeterminate="{Binding IsBusy}"
+                                 IsVisible="{Binding IsBusy}" />
+                  </StackPanel>
+                </Border>
+
+                <Border Classes="rem-card" Padding="14" IsVisible="{Binding HasFeedMessage}">
+                  <TextBlock Text="{Binding FeedMessage}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                </Border>
+
+                <ItemsControl ItemsSource="{Binding MoodTracks}"
                               Opacity="{Binding ListFadeOpacity}"
                               ItemTemplate="{StaticResource SpotifyTrackRowTemplate}">
                   <ItemsControl.Transitions>

@@ -139,7 +139,8 @@ public sealed record LyricsResult(
     string? RawSyncedLrc = null,
     string? MatchedTitle = null,
     string? MatchedArtist = null,
-    int? MatchedDurationSeconds = null);
+    int? MatchedDurationSeconds = null,
+    bool IsInstrumental = false);
 
 public sealed record CachedSpotifyLyrics(
     string TrackUri,

@@ -68,10 +68,25 @@ public sealed partial class LrclibService : IDisposable
         return first.Trim();
     }
 
-    public async Task<LyricsResult?> GetLyricsAsync(
+    public Task<LyricsResult?> GetLyricsAsync(
         string artistName,
         string trackName,
         int durationSeconds,
+        CancellationToken cancellationToken) =>
+        GetLyricsCoreAsync(artistName, trackName, durationSeconds, includeInstrumentalOnly: false, cancellationToken);
+
+    public Task<LyricsResult?> GetLyricsForAnalysisAsync(
+        string artistName,
+        string trackName,
+        int durationSeconds,
+        CancellationToken cancellationToken) =>
+        GetLyricsCoreAsync(artistName, trackName, durationSeconds, includeInstrumentalOnly: true, cancellationToken);
+
+    private async Task<LyricsResult?> GetLyricsCoreAsync(
+        string artistName,
+        string trackName,
+        int durationSeconds,
+        bool includeInstrumentalOnly,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(trackName))
@@ -87,7 +102,7 @@ public sealed partial class LrclibService : IDisposable
         }
 
         var primaryArtist = SanitizePrimaryArtist(artistName);
-        var missKey = $"{primaryArtist.ToLowerInvariant()}|{cleanTrack.ToLowerInvariant()}|{durationSeconds}";
+        var missKey = $"{(includeInstrumentalOnly ? "a|" : "v|")}{primaryArtist.ToLowerInvariant()}|{cleanTrack.ToLowerInvariant()}|{durationSeconds}";
         if (_missCache.TryGetValue(missKey, out var cachedUntil))
         {
             if (DateTimeOffset.UtcNow < cachedUntil)
@@ -102,7 +117,7 @@ public sealed partial class LrclibService : IDisposable
         if (!string.IsNullOrWhiteSpace(primaryArtist) && durationSeconds > 0)
         {
             var getUrl = $"https://lrclib.net/api/get?artist_name={Uri.EscapeDataString(primaryArtist)}&track_name={Uri.EscapeDataString(rawTrack)}&duration={durationSeconds}";
-            var exact = await FetchSingleAsync(getUrl, cancellationToken).ConfigureAwait(false);
+            var exact = await FetchSingleAsync(getUrl, includeInstrumentalOnly, cancellationToken).ConfigureAwait(false);
             if (exact is not null)
             {
                 return exact;
@@ -115,7 +130,7 @@ public sealed partial class LrclibService : IDisposable
             !string.Equals(cleanTrack, rawTrack, StringComparison.OrdinalIgnoreCase))
         {
             var cleanUrl = $"https://lrclib.net/api/get?artist_name={Uri.EscapeDataString(primaryArtist)}&track_name={Uri.EscapeDataString(cleanTrack)}&duration={durationSeconds}";
-            var cleanedMatch = await FetchSingleAsync(cleanUrl, cancellationToken).ConfigureAwait(false);
+            var cleanedMatch = await FetchSingleAsync(cleanUrl, includeInstrumentalOnly, cancellationToken).ConfigureAwait(false);
             if (cleanedMatch is not null)
             {
                 return cleanedMatch;
@@ -126,7 +141,7 @@ public sealed partial class LrclibService : IDisposable
         if (!string.IsNullOrWhiteSpace(primaryArtist))
         {
             var searchUrl = $"https://lrclib.net/api/search?artist_name={Uri.EscapeDataString(primaryArtist)}&track_name={Uri.EscapeDataString(cleanTrack)}";
-            var structured = await FetchBestSearchMatchAsync(searchUrl, durationSeconds, cancellationToken).ConfigureAwait(false);
+            var structured = await FetchBestSearchMatchAsync(searchUrl, durationSeconds, includeInstrumentalOnly, cancellationToken).ConfigureAwait(false);
             if (structured is not null)
             {
                 return structured;
@@ -138,7 +153,7 @@ public sealed partial class LrclibService : IDisposable
             ? cleanTrack
             : $"{primaryArtist} {cleanTrack}";
         var broadUrl = $"https://lrclib.net/api/search?q={Uri.EscapeDataString(broadQuery)}";
-        var broadResult = await FetchBestSearchMatchAsync(broadUrl, durationSeconds, cancellationToken).ConfigureAwait(false);
+        var broadResult = await FetchBestSearchMatchAsync(broadUrl, durationSeconds, includeInstrumentalOnly, cancellationToken).ConfigureAwait(false);
         if (broadResult is null && !cancellationToken.IsCancellationRequested)
         {
             if (_missCache.Count >= 200)
@@ -217,7 +232,7 @@ public sealed partial class LrclibService : IDisposable
         }
     }
 
-    private async Task<LyricsResult?> FetchSingleAsync(string url, CancellationToken cancellationToken)
+    private async Task<LyricsResult?> FetchSingleAsync(string url, bool includeInstrumentalOnly, CancellationToken cancellationToken)
     {
         try
         {
@@ -229,7 +244,7 @@ public sealed partial class LrclibService : IDisposable
 
             var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(body);
-            return ParseLyricsObject(doc.RootElement);
+            return ParseLyricsObject(doc.RootElement, includeInstrumentalOnly);
         }
         catch (OperationCanceledException)
         {
@@ -245,6 +260,7 @@ public sealed partial class LrclibService : IDisposable
     private async Task<LyricsResult?> FetchBestSearchMatchAsync(
         string url,
         int targetDurationSeconds,
+        bool includeInstrumentalOnly,
         CancellationToken cancellationToken)
     {
         try
@@ -265,7 +281,7 @@ public sealed partial class LrclibService : IDisposable
             var candidates = new List<(LyricsResult Result, int DurationDiff)>();
             foreach (var item in doc.RootElement.EnumerateArray())
             {
-                var candidate = ParseLyricsObject(item);
+                var candidate = ParseLyricsObject(item, includeInstrumentalOnly);
                 if (candidate is null)
                 {
                     continue;
@@ -307,8 +323,9 @@ public sealed partial class LrclibService : IDisposable
         }
     }
 
-    private static LyricsResult? ParseLyricsObject(JsonElement el)
+    private static LyricsResult? ParseLyricsObject(JsonElement el, bool includeInstrumentalOnly = false)
     {
+        var isInstrumental = el.TryGetProperty("instrumental", out var instProp) && instProp.ValueKind == JsonValueKind.True;
         var syncedRaw = GetString(el, "syncedLyrics");
         var plainRaw = GetString(el, "plainLyrics");
         var matchedTitle = GetString(el, "trackName") ?? GetString(el, "name");
@@ -329,7 +346,8 @@ public sealed partial class LrclibService : IDisposable
                     RawSyncedLrc: syncedRaw,
                     MatchedTitle: matchedTitle,
                     MatchedArtist: matchedArtist,
-                    MatchedDurationSeconds: matchedDur);
+                    MatchedDurationSeconds: matchedDur,
+                    IsInstrumental: isInstrumental);
             }
         }
 
@@ -342,7 +360,21 @@ public sealed partial class LrclibService : IDisposable
                 RawSyncedLrc: null,
                 MatchedTitle: matchedTitle,
                 MatchedArtist: matchedArtist,
-                MatchedDurationSeconds: matchedDur);
+                MatchedDurationSeconds: matchedDur,
+                IsInstrumental: isInstrumental);
+        }
+
+        if (includeInstrumentalOnly && isInstrumental)
+        {
+            return new LyricsResult(
+                IsSynced: false,
+                SyncedLines: [],
+                PlainLyrics: null,
+                RawSyncedLrc: null,
+                MatchedTitle: matchedTitle,
+                MatchedArtist: matchedArtist,
+                MatchedDurationSeconds: matchedDur,
+                IsInstrumental: true);
         }
 
         return null;
