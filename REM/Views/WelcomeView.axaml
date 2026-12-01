@@ -28,7 +28,6 @@
                 Spacing="14"
                 IsHitTestVisible="False">
 
-      <!-- Drop-in rem-welcome.png slot -->
       <Border Width="96" Height="96"
               CornerRadius="{DynamicResource CardCornerRadius}"
               Background="{DynamicResource SurfaceBrush}"
@@ -41,7 +40,6 @@
                Stretch="UniformToFill" />
       </Border>
 
-      <!-- Minimal fallback emblem when rem-welcome.png is absent -->
       <Border Width="64" Height="64"
               CornerRadius="{DynamicResource CardCornerRadius}"
               Background="{DynamicResource SurfaceBrush}"

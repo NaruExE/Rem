@@ -8,7 +8,6 @@
 
   <Grid Background="{DynamicResource AppBackgroundBrush}" RowDefinitions="Auto,*,Auto">
 
-    <!-- Row 0: Hideable Top Module Header -->
     <Border Grid.Row="0"
             IsVisible="{Binding IsHeaderVisible}"
             Background="{DynamicResource SurfaceBrush}"
@@ -68,14 +67,11 @@
       </Grid>
     </Border>
 
-    <!-- Row 1: Room Controls + Synced VLC Controls | Chat -->
     <Grid Grid.Row="1" ColumnDefinitions="*,340" Margin="20,16">
 
-      <!-- Left Column: Room + Playback Sync -->
       <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Disabled" Margin="0,0,16,0">
         <StackPanel Spacing="12" Margin="0,0,4,0">
 
-          <!-- Room Setup / Status Card -->
           <Border Classes="rem-card" Padding="16">
             <StackPanel Spacing="12">
               <Grid ColumnDefinitions="*,Auto,Auto">
@@ -100,7 +96,6 @@
                 </StackPanel>
               </Grid>
 
-              <!-- Host Section -->
               <StackPanel Spacing="10" IsVisible="{Binding IsHostTab}">
                 <TextBlock Text="Tunnel / Network Mode" Classes="muted" FontSize="11" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -136,7 +131,6 @@
                 </Grid>
               </StackPanel>
 
-              <!-- Join Section -->
               <StackPanel Spacing="10" IsVisible="{Binding IsJoinTab}">
                 <TextBlock Text="Host Room Link" Classes="muted" FontSize="11" />
                 <Grid ColumnDefinitions="*,Auto,Auto">
@@ -151,7 +145,6 @@
 
               <TextBlock Text="{Binding NoticeText}" Foreground="{DynamicResource DangerFgBrush}" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding HasNotice}" />
 
-              <!-- Connected Peers -->
               <StackPanel Spacing="4" IsVisible="{Binding !IsPeersEmpty}">
                 <TextBlock Text="In Room" Classes="muted" FontSize="11" />
                 <ItemsControl ItemsSource="{Binding Peers}">
@@ -172,7 +165,6 @@
             </StackPanel>
           </Border>
 
-          <!-- Synced VLC Media Card -->
           <Border Classes="rem-card" Padding="16">
             <StackPanel Spacing="12">
               <TextBlock Text="1. Host starts room &amp; copies link -&gt; Guests paste link &amp; Join.  2. Paste a YouTube/stream URL (auto-opens VLC synced for everyone) or click Local File (everyone picks their own copy)."
@@ -230,7 +222,6 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- Right Column: Room Chat -->
       <Border Grid.Column="1" Classes="rem-card" Padding="14">
         <Grid RowDefinitions="Auto,*,Auto">
           <TextBlock Grid.Row="0" Text="Party Chat &amp; Sync Log" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10" />
@@ -275,7 +266,6 @@
       </Border>
     </Grid>
 
-    <!-- Row 2: Bottom Info Bar -->
     <Border Grid.Row="2"
             Background="{DynamicResource SurfaceBrush}"
             BorderBrush="{DynamicResource BorderSoftBrush}"

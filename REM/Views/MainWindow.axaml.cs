@@ -29,9 +29,6 @@ public partial class MainWindow : Window
 
     public bool AllowRealClose { get; set; }
 
-    /// <summary>
-    /// Marks the upcoming Space KeyUp to be swallowed so a focused Button never re-clicks when a player consumes Space.
-    /// </summary>
     public void MarkSpaceHandled() => _swallowNextSpaceKeyUp = true;
 
     public void SetVideoFullscreen(bool isFullscreen)

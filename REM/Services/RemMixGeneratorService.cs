@@ -6,10 +6,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Generates personal REM mixes (Discover Weekly, Daylist, Daily Mix 1-3, Release Radar)
-/// and Song/Artist Radio using Last.fm, ListenBrainz fallback, local play history, and Spotify Web API.
-/// </summary>
 public sealed partial class RemMixGeneratorService : IDisposable
 {
     private readonly DatabaseService _database;
@@ -119,7 +115,6 @@ public sealed partial class RemMixGeneratorService : IDisposable
             }
         }
 
-        // Seed from medium-term & all-time taste (not last 20 songs) so one recent session doesn't hijack Discover Weekly.
         var medTracksTask = _webApi.GetTopTracksAsync(14, cancellationToken, "medium_term");
         var longTracksTask = _webApi.GetTopTracksAsync(14, cancellationToken, "long_term");
         var likedTask = _webApi.GetLikedSongsAsync(cancellationToken);
@@ -308,7 +303,6 @@ public sealed partial class RemMixGeneratorService : IDisposable
             }
         }
 
-        // Pull medium_term + long_term top artists so daily mixes reflect genuine distinct tastes, not the last 20 songs.
         var medArtistsTask = _webApi.GetTopArtistsAsync(20, "medium_term", cancellationToken);
         var longArtistsTask = _webApi.GetTopArtistsAsync(20, "long_term", cancellationToken);
         await Task.WhenAll(medArtistsTask, longArtistsTask).ConfigureAwait(false);
@@ -329,7 +323,6 @@ public sealed partial class RemMixGeneratorService : IDisposable
             }
         }
 
-        // Enrich missing genre info via Last.fm tags when Spotify omitted genres, bounded to top 12 artists.
         var enrichedArtists = new List<(SpotifyArtistItem Artist, string BucketLabel)>(allArtists.Count);
         using var tagGate = new SemaphoreSlim(3, 3);
         var enrichTasks = allArtists.Take(15).Select(async a =>
@@ -353,7 +346,6 @@ public sealed partial class RemMixGeneratorService : IDisposable
         });
         enrichedArtists.AddRange(await Task.WhenAll(enrichTasks).ConfigureAwait(false));
 
-        // Group into distinct vibe clusters sorted by artist affinity count, picking cluster idx-1.
         var clusters = enrichedArtists
             .GroupBy(x => x.BucketLabel, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count())
@@ -582,7 +574,6 @@ public sealed partial class RemMixGeneratorService : IDisposable
 
         try
         {
-            // Lightweight public MusicBrainz recording search fallback when Last.fm API key is absent.
             var url = $"https://musicbrainz.org/ws/2/recording/?query=artist:{Uri.EscapeDataString($"\"{artistName.Trim()}\"")}&limit=8&fmt=json";
             using var resp = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return list;

@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using REM.Models;
 using REM.Services;
 using REM.ViewModels;
 using REM.Views;
@@ -15,11 +16,14 @@ public sealed class AudioStreamerModule : IAppModule, IHeaderConfigurableModule,
     private readonly YtDlpService _ytDlp;
     private readonly YouTubeAudioService _youtube;
     private readonly TwitchHelixService _twitch;
+    private readonly LrclibService _lrclib;
     private readonly IDownloadDispatcher _downloadDispatcher;
     private readonly AudioPlaybackEngine _engine;
+    private readonly MediaQueueController _queue = new();
 
     private Control? _activeView;
     private AudioStreamerViewModel? _activeViewModel;
+    private MediaHandoffPayload? _pendingHandoff;
     private ModuleState _state = ModuleState.Stopped;
     private long _activeProfileId;
     private bool _disposed;
@@ -31,6 +35,7 @@ public sealed class AudioStreamerModule : IAppModule, IHeaderConfigurableModule,
         YtDlpService ytDlp,
         YouTubeAudioService youtube,
         TwitchHelixService twitch,
+        LrclibService lrclib,
         IDownloadDispatcher downloadDispatcher)
     {
         _database = database;
@@ -39,6 +44,7 @@ public sealed class AudioStreamerModule : IAppModule, IHeaderConfigurableModule,
         _ytDlp = ytDlp;
         _youtube = youtube;
         _twitch = twitch;
+        _lrclib = lrclib;
         _downloadDispatcher = downloadDispatcher;
 
         _engine = new AudioPlaybackEngine(_actionLog);
@@ -47,7 +53,17 @@ public sealed class AudioStreamerModule : IAppModule, IHeaderConfigurableModule,
             _engine.Volume = vol;
         }
 
+        if (float.TryParse(_database.GetSetting(DatabaseService.KeyAudioSpeed), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var spd))
+        {
+            _engine.SetPlaybackSpeed(spd);
+        }
+
+        var eqEnabled = string.Equals(_database.GetSetting(DatabaseService.KeyAudioEqEnabled), "1", StringComparison.Ordinal);
+        var eqPreset = _database.GetSetting(DatabaseService.KeyAudioEqPreset);
+        _engine.ApplyEqualizer(eqEnabled, eqPreset);
+
         _engine.PlaybackStateChanged += OnEnginePlaybackStateChanged;
+        _engine.EndReached += OnEngineEndReached;
         StatusSummary = "Stopped · LibVLC unloaded";
     }
 
@@ -62,8 +78,76 @@ public sealed class AudioStreamerModule : IAppModule, IHeaderConfigurableModule,
     public bool HasActiveView => _activeView is not null;
     public string StatusSummary { get; private set; }
     internal AudioPlaybackEngine AudioEngine => _engine;
+    internal MediaQueueController Queue => _queue;
 
     public Action<string>? OpenModuleSettingsRequested { get; set; }
+    // kill outgoing libvlc BEFORE handoff hits or audio & video play on top of each other like idiots
+    public Action<REM.Models.MediaHandoffPayload>? SwitchToStreamWatcherRequested { get; set; }
+
+    public Task AcceptHandoffAsync(REM.Models.MediaHandoffPayload payload)
+    {
+        if (_disposed)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (_activeViewModel is not null)
+        {
+            _pendingHandoff = null;
+            return _activeViewModel.AcceptHandoffAsync(payload);
+        }
+
+        _pendingHandoff = payload;
+        return Task.CompletedTask;
+    }
+
+    public async Task PlayNextFromQueueAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_activeViewModel is { } vm)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => vm.PlayNextCommand.ExecuteAsync(null));
+            return;
+        }
+
+        if (_queue.TryAdvanceNext(userInitiated: true, out var next) && next is not null)
+        {
+            await PlayQueuedHeadlessAsync(next).ConfigureAwait(false);
+        }
+    }
+
+    public async Task PlayPreviousFromQueueAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_activeViewModel is { } vm)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => vm.PlayPreviousCommand.ExecuteAsync(null));
+            return;
+        }
+
+        if (!_engine.IsLive && _engine.CurrentSeconds > 4)
+        {
+            _engine.SeekSeconds(0);
+            return;
+        }
+
+        if (_queue.TryStepPrevious(out var prev) && prev is not null)
+        {
+            await PlayQueuedHeadlessAsync(prev).ConfigureAwait(false);
+        }
+        else if (!_engine.IsLive && _engine.DurationSeconds > 0)
+        {
+            _engine.SeekSeconds(0);
+        }
+    }
 
     public event EventHandler<ModuleState>? StateChanged;
     public event EventHandler? StatusSummaryChanged;
@@ -94,9 +178,12 @@ public sealed class AudioStreamerModule : IAppModule, IHeaderConfigurableModule,
                 _ytDlp,
                 _youtube,
                 _twitch,
+                _lrclib,
                 _engine,
+                _queue,
                 _downloadDispatcher,
-                () => OpenModuleSettingsRequested?.Invoke(Id));
+                () => OpenModuleSettingsRequested?.Invoke(Id),
+                payload => SwitchToStreamWatcherRequested?.Invoke(payload));
 
             _activeViewModel.IsHeaderVisible = _database.LoadSettings().ShowAppHeaderBar;
 
@@ -104,6 +191,12 @@ public sealed class AudioStreamerModule : IAppModule, IHeaderConfigurableModule,
             {
                 DataContext = _activeViewModel
             };
+
+            if (_pendingHandoff is { } handoff)
+            {
+                _pendingHandoff = null;
+                _ = _activeViewModel.AcceptHandoffAsync(handoff);
+            }
         }
 
         SetState(ModuleState.RunningUI);
@@ -160,9 +253,78 @@ public sealed class AudioStreamerModule : IAppModule, IHeaderConfigurableModule,
 
         _disposed = true;
         _engine.PlaybackStateChanged -= OnEnginePlaybackStateChanged;
+        _engine.EndReached -= OnEngineEndReached;
         DisposeView();
         _engine.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    private void OnEngineEndReached(object? sender, REM.Models.ExtractedAudioTrack? finishedTrack)
+    {
+        if (_disposed || _activeViewModel is not null)
+        {
+            return;
+        }
+
+        if (_queue.TryAdvanceNext(userInitiated: false, out var next) && next is not null)
+        {
+            _ = PlayQueuedHeadlessAsync(next);
+        }
+    }
+
+    private async Task PlayQueuedHeadlessAsync(REM.Models.QueuedMediaItem item)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            var allowFallback = !string.Equals(_database.GetSetting(DatabaseService.KeyAudioYtDlpFallback), "0", StringComparison.Ordinal);
+            var cookieBrowser = _database.GetSetting(DatabaseService.KeyAudioYouTubeCookieBrowser);
+            var qualityPreset = _database.GetSetting(DatabaseService.KeyAudioQualityPreset) ?? "max";
+
+            REM.Models.ExtractedAudioTrack track;
+            if (string.Equals(item.SourceType, "Twitch", StringComparison.OrdinalIgnoreCase))
+            {
+                var res = await _ytDlp.ExtractAudioStreamUrlAsync(item.Url, isTwitch: true, CancellationToken.None, cookieBrowser, qualityPreset).ConfigureAwait(false);
+                if (!res.Success || string.IsNullOrWhiteSpace(res.StreamUrl))
+                {
+                    return;
+                }
+
+                track = new REM.Models.ExtractedAudioTrack(
+                    string.IsNullOrWhiteSpace(item.Title) ? (res.ResolvedTitle ?? "Twitch Audio") : item.Title,
+                    item.Channel,
+                    res.StreamUrl,
+                    true,
+                    null,
+                    "Twitch · Audio Only");
+            }
+            else if (File.Exists(item.Url))
+            {
+                track = new REM.Models.ExtractedAudioTrack(item.Title, item.Channel, new Uri(item.Url).AbsoluteUri, false, item.Duration, "Local Audio");
+            }
+            else
+            {
+                track = await _youtube.ExtractAudioOnlyAsync(
+                    item.Url,
+                    allowFallback,
+                    CancellationToken.None,
+                    cookieBrowser,
+                    knownTitle: item.Title,
+                    knownChannel: item.Channel,
+                    knownDuration: item.Duration,
+                    qualityPreset: qualityPreset).ConfigureAwait(false);
+            }
+
+            await _engine.PlayAsync(track, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _actionLog.Log("Warning", $"Headless queue advance failed: {ex.Message}");
+        }
     }
 
     public void SetHeaderVisibility(bool visible)

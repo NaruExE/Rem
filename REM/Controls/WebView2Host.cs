@@ -10,12 +10,6 @@ using REM.Services;
 
 namespace REM.Controls;
 
-/// <summary>
-/// Hardened Windows NativeControlHost wrapping Microsoft Edge WebView2 for embed playback.
-/// Strictly lazy-loaded: CoreWebView2 is NOT created until NavigateAsync/Navigate is called.
-/// Blocks pop-up windows, blocks unexpected top-level domain hijacks, filters ad domains,
-/// and supports hard Shutdown() so msedgewebview2.exe exits cleanly.
-/// </summary>
 public sealed class WebView2Host : NativeControlHost
 {
     private const int WsChild = 0x40000000;
@@ -61,7 +55,7 @@ public sealed class WebView2Host : NativeControlHost
     private string? _allowedEmbedHost;
     private string? _pendingAllowedNavigationUri;
     private string? _pendingUrlBeforeHandle;
-    private bool _isShuttingDown;
+    private volatile bool _isShuttingDown;
 
     public WebView2Host()
     {
@@ -153,13 +147,29 @@ public sealed class WebView2Host : NativeControlHost
         _pendingAllowedNavigationUri = null;
         _allowedEmbedHost = null;
 
+        void RunSynchronizedCleanup()
+        {
+            var entered = _initGate.Wait(0);
+            try
+            {
+                DisposeWebViewSyncOnUi();
+            }
+            finally
+            {
+                if (entered)
+                {
+                    _initGate.Release();
+                }
+            }
+        }
+
         if (Dispatcher.UIThread.CheckAccess())
         {
-            DisposeWebViewSyncOnUi();
+            RunSynchronizedCleanup();
         }
         else
         {
-            Dispatcher.UIThread.Invoke(DisposeWebViewSyncOnUi);
+            Dispatcher.UIThread.Invoke(RunSynchronizedCleanup);
         }
     }
 
@@ -170,8 +180,6 @@ public sealed class WebView2Host : NativeControlHost
             return base.CreateNativeControlCore(parent);
         }
 
-        // Only create a lightweight empty Win32 child HWND here.
-        // CoreWebView2 remains strictly uninitialized until NavigateAsync() is called.
         _hostHwnd = CreateWindowExW(
             dwExStyle: 0,
             lpClassName: "STATIC",
@@ -257,8 +265,24 @@ public sealed class WebView2Host : NativeControlHost
                 return;
             }
 
-            _controller = await _environment.CreateCoreWebView2ControllerAsync(_hostHwnd).ConfigureAwait(true);
-            _core = _controller.CoreWebView2;
+            var controller = await _environment.CreateCoreWebView2ControllerAsync(_hostHwnd).ConfigureAwait(true);
+            // user can close the tab mid-await and leak an orphan msedgewebview2 window if we dont recheck here
+            if (_isShuttingDown || _hostHwnd == IntPtr.Zero)
+            {
+                try
+                {
+                    controller.IsVisible = false;
+                    controller.Close();
+                }
+                catch
+                {
+                }
+
+                return;
+            }
+
+            _controller = controller;
+            _core = controller.CoreWebView2;
 
             if (_registeredBrowserPid != 0)
             {
@@ -428,7 +452,6 @@ public sealed class WebView2Host : NativeControlHost
         }
         catch
         {
-            // Ignore transient bounds update while tearing down.
         }
     }
 
@@ -466,7 +489,6 @@ public sealed class WebView2Host : NativeControlHost
             }
             catch
             {
-                // Ignore if process already exited.
             }
         }
 
@@ -479,14 +501,12 @@ public sealed class WebView2Host : NativeControlHost
             }
             catch
             {
-                // Ignore close failure if already torn down.
             }
         }
 
         core = null;
         controller = null;
 
-        // Promptly release COM RCWs so msedgewebview2.exe terminates quickly.
         GC.Collect(2, GCCollectionMode.Optimized);
         GC.WaitForPendingFinalizers();
     }

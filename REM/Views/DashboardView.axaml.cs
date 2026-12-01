@@ -70,7 +70,6 @@ public partial class DashboardView : UserControl
             return;
         }
 
-        // Dock is bottom-right aligned with (right=18, bottom=18) margin inside WorkspaceHostGrid.
         var minX = Math.Min(0, -(hostW - dockW - DockEdgeMargin * 2));
         var minY = Math.Min(0, -(hostH - dockH - DockEdgeMargin * 2));
         _miniPlayerTransform.X = Math.Clamp(desiredX, minX, 0);
@@ -88,7 +87,6 @@ public partial class DashboardView : UserControl
         var isHandle = ReferenceEquals(sender, MiniPlayerDragHandle);
         if (!isHandle && e.Source is Visual src)
         {
-            // Never hijack clicks destined for interactive buttons inside the card.
             var cur = src;
             while (cur is not null && !ReferenceEquals(cur, MiniPlayerCard))
             {
@@ -158,4 +156,3 @@ public partial class DashboardView : UserControl
         (_boundVm ?? DataContext as DashboardViewModel)?.MiniPlayer.SaveOffset(_miniPlayerTransform.X, _miniPlayerTransform.Y);
     }
 }
-

@@ -8,10 +8,6 @@ using REM.Views;
 
 namespace REM.Modules;
 
-/// <summary>
-/// Standalone "Stream Watcher (YT/Twitch)" module combining YouTube &amp; Twitch discovery feeds
-/// with a dedicated LibVLC hardware-decoded video player and toggleable live Twitch/7TV chat.
-/// </summary>
 public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule, ICloseableModule, IFullscreenModule
 {
     private readonly DatabaseService _database;
@@ -24,9 +20,12 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
     private readonly VideoPlayerService _engine;
     private readonly TwitchChatService _chatService;
     private readonly TwitchEmoteCacheService _emoteCache;
+    private readonly SponsorBlockService _sponsorBlock;
+    private readonly MediaQueueController _queue = new();
 
     private Control? _activeView;
     private StreamWatcherViewModel? _activeViewModel;
+    private MediaHandoffPayload? _pendingHandoff;
     private Action<bool>? _onFullscreenChanged;
     private ModuleState _state = ModuleState.Stopped;
     private long _activeProfileId;
@@ -40,6 +39,7 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
         YouTubeAudioService youtube,
         TwitchHelixService twitch,
         VideoMediaResolverService videoResolver,
+        SponsorBlockService sponsorBlock,
         IDownloadDispatcher downloadDispatcher)
     {
         _database = database;
@@ -48,6 +48,7 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
         _ytDlp = ytDlp;
         _youtube = youtube;
         _twitch = twitch;
+        _sponsorBlock = sponsorBlock;
         _downloadDispatcher = downloadDispatcher;
 
         _engine = new VideoPlayerService(
@@ -62,6 +63,7 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
         _emoteCache = new TwitchEmoteCacheService(actionLog);
 
         _engine.PlaybackStateChanged += OnEnginePlaybackStateChanged;
+        _engine.EndReached += OnEngineEndReached;
         StatusSummary = "Stopped · Video & Chat unloaded";
     }
 
@@ -76,7 +78,76 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
     public bool HasActiveView => _activeView is not null;
     public string StatusSummary { get; private set; }
     public VideoPlayerService Engine => _engine;
+    internal MediaQueueController Queue => _queue;
     public Action<string>? OpenModuleSettingsRequested { get; set; }
+    // same deal as AudioStreamerModule: detach/kill video VLC before handing the queue off
+    public Action<MediaHandoffPayload>? SwitchToAudioStreamerRequested { get; set; }
+    public Action<string>? SendToWatchPartyRequested { get; set; }
+
+    public Task AcceptHandoffAsync(MediaHandoffPayload payload)
+    {
+        if (_disposed)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (_activeViewModel is not null)
+        {
+            _pendingHandoff = null;
+            return _activeViewModel.AcceptHandoffAsync(payload);
+        }
+
+        _pendingHandoff = payload;
+        return Task.CompletedTask;
+    }
+
+    public async Task PlayNextFromQueueAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_activeViewModel is { } vm)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => vm.PlayNextCommand.ExecuteAsync(null));
+            return;
+        }
+
+        if (_queue.TryAdvanceNext(userInitiated: true, out var next) && next is not null)
+        {
+            await PlayQueuedHeadlessAsync(next).ConfigureAwait(false);
+        }
+    }
+
+    public async Task PlayPreviousFromQueueAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_activeViewModel is { } vm)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => vm.PlayPreviousCommand.ExecuteAsync(null));
+            return;
+        }
+
+        if (_engine.DurationMs > 0 && _engine.PositionMs > 4_000)
+        {
+            await _engine.SeekAsync(0).ConfigureAwait(false);
+            return;
+        }
+
+        if (_queue.TryStepPrevious(out var prev) && prev is not null)
+        {
+            await PlayQueuedHeadlessAsync(prev).ConfigureAwait(false);
+        }
+        else if (_engine.DurationMs > 0)
+        {
+            await _engine.SeekAsync(0).ConfigureAwait(false);
+        }
+    }
 
     public event EventHandler<ModuleState>? StateChanged;
     public event EventHandler? StatusSummaryChanged;
@@ -110,8 +181,12 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
                 _engine,
                 _chatService,
                 _emoteCache,
+                _sponsorBlock,
+                _queue,
                 _downloadDispatcher,
-                () => OpenModuleSettingsRequested?.Invoke(Id));
+                () => OpenModuleSettingsRequested?.Invoke(Id),
+                payload => SwitchToAudioStreamerRequested?.Invoke(payload),
+                url => SendToWatchPartyRequested?.Invoke(url));
 
             _activeViewModel.IsHeaderVisible = _database.LoadSettings().ShowAppHeaderBar;
             _activeViewModel.FullscreenChanged += OnViewModelFullscreenChanged;
@@ -120,6 +195,12 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
             {
                 DataContext = _activeViewModel
             };
+
+            if (_pendingHandoff is { } handoff)
+            {
+                _pendingHandoff = null;
+                _ = _activeViewModel.AcceptHandoffAsync(handoff);
+            }
         }
 
         SetState(ModuleState.RunningUI);
@@ -208,7 +289,6 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
         }
         catch
         {
-            // Ignore teardown race.
         }
 
         GC.Collect(2, GCCollectionMode.Optimized);
@@ -227,6 +307,7 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
 
         _disposed = true;
         _engine.PlaybackStateChanged -= OnEnginePlaybackStateChanged;
+        _engine.EndReached -= OnEngineEndReached;
         DisposeViewAndReleaseChat();
 
         try
@@ -240,6 +321,39 @@ public sealed class StreamWatcherModule : IAppModule, IHeaderConfigurableModule,
         _chatService.Dispose();
         _emoteCache.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    private void OnEngineEndReached(object? sender, long? finishedPlaylistItemId)
+    {
+        if (_disposed || _activeViewModel is not null)
+        {
+            return;
+        }
+
+        if (_queue.TryAdvanceNext(userInitiated: false, out var next) && next is not null)
+        {
+            _ = PlayQueuedHeadlessAsync(next);
+        }
+    }
+
+    private async Task PlayQueuedHeadlessAsync(QueuedMediaItem item)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await _engine.PlaySourceAsync(
+                item.Url,
+                titleOverride: item.Title,
+                cancellationToken: CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _actionLog.Log("Warning", $"Headless Stream Watcher queue advance failed: {ex.Message}");
+        }
     }
 
     public void SetHeaderVisibility(bool visible)

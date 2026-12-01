@@ -72,6 +72,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         TitleBarIconBitmap = _imageAssets.GetBrandImage("rem-icon.png", 32);
         _moduleManager.ModuleStateChanged += OnModuleStateChanged;
+        _moduleManager.NavigateToModuleRequested = OpenModuleFromTray;
         _updateService.UpdateCheckCompleted += OnUpdateCheckCompleted;
     }
 
@@ -250,7 +251,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
             : vlcEngine is { IsPaused: true } ? vlcEngine
             : null;
 
-        // Pick whichever player is actively playing first, otherwise any loaded audio/video session.
         if (spPlaying)
         {
             return DispatchSpotifyMediaKey(key);
@@ -328,11 +328,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         if (openId is not null)
         {
-            // VideoPlayer and StreamWatcher handle their own window-level shortcuts with OSD.
             return false;
         }
 
-        // Dashboard Hub: route transport keys (except bare 'M') to whichever headless session is playing or loaded.
         var spActive = _soloist.IsDaemonRunning && _soloist.CurrentStatus is { Stopped: false, Track: not null };
         var spPlaying = spActive && _soloist.CurrentStatus is { Paused: false };
         var au = _moduleManager.AudioEngine;
@@ -534,15 +532,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    private static bool DispatchAudioEngineMediaKey(AudioPlaybackEngine au, Avalonia.Input.Key key)
+    private bool DispatchAudioEngineMediaKey(AudioPlaybackEngine au, Avalonia.Input.Key key)
     {
         switch (key)
         {
             case Avalonia.Input.Key.MediaPlayPause:
                 _ = au.TogglePauseAsync();
                 return true;
+            case Avalonia.Input.Key.MediaNextTrack:
+                _ = _moduleManager.AudioStreamerModule.PlayNextFromQueueAsync();
+                return true;
             case Avalonia.Input.Key.MediaPreviousTrack:
-                if (!au.IsLive && au.DurationSeconds > 0) au.SeekSeconds(0);
+                _ = _moduleManager.AudioStreamerModule.PlayPreviousFromQueueAsync();
                 return true;
             case Avalonia.Input.Key.MediaStop:
                 _ = au.PauseIfPlayingAsync();
@@ -552,12 +553,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    private static bool DispatchVideoEngineMediaKey(VideoPlayerService vid, Avalonia.Input.Key key)
+    private bool DispatchVideoEngineMediaKey(VideoPlayerService vid, Avalonia.Input.Key key)
     {
+        var isStreamWatch = ReferenceEquals(vid, _moduleManager.StreamWatcherModule.Engine);
         switch (key)
         {
             case Avalonia.Input.Key.MediaPlayPause:
                 _ = vid.TogglePauseAsync();
+                return true;
+            case Avalonia.Input.Key.MediaNextTrack when isStreamWatch:
+                _ = _moduleManager.StreamWatcherModule.PlayNextFromQueueAsync();
+                return true;
+            case Avalonia.Input.Key.MediaPreviousTrack when isStreamWatch:
+                _ = _moduleManager.StreamWatcherModule.PlayPreviousFromQueueAsync();
                 return true;
             case Avalonia.Input.Key.MediaStop:
                 _ = vid.PauseAsync();

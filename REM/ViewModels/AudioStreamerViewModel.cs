@@ -15,6 +15,7 @@ public enum YouTubeFeedTabKind
     AccountFyp,
     AccountSubscriptions,
     Saved,
+    Playlists,
     History,
     Topic
 }
@@ -29,6 +30,9 @@ public sealed partial class YouTubeSearchResultViewModel : ObservableObject, IDi
     private readonly Func<YouTubeSearchResultViewModel, Task>? _onHideVideo;
     private readonly Func<YouTubeSearchResultViewModel, Task>? _onHideChannel;
     private readonly Func<YouTubeSearchItem, Task>? _onOpenChannel;
+    private readonly Action<YouTubeSearchItem>? _onPlayNext;
+    private readonly Action<YouTubeSearchItem>? _onAddToQueue;
+    private readonly Action<YouTubeSearchItem>? _onAddToPlaylist;
     private bool _disposed;
 
     public YouTubeSearchResultViewModel(
@@ -42,7 +46,11 @@ public sealed partial class YouTubeSearchResultViewModel : ObservableObject, IDi
         Func<YouTubeSearchItem, Task>? onCopyLink = null,
         Func<YouTubeSearchResultViewModel, Task>? onHideVideo = null,
         Func<YouTubeSearchResultViewModel, Task>? onHideChannel = null,
-        Func<YouTubeSearchItem, Task>? onOpenChannel = null)
+        Func<YouTubeSearchItem, Task>? onOpenChannel = null,
+        Action<YouTubeSearchItem>? onPlayNext = null,
+        Action<YouTubeSearchItem>? onAddToQueue = null,
+        Action<YouTubeSearchItem>? onAddToPlaylist = null,
+        double watchProgressRatio = 0)
     {
         Item = item;
         _onPlay = onPlay;
@@ -55,6 +63,10 @@ public sealed partial class YouTubeSearchResultViewModel : ObservableObject, IDi
         _onHideVideo = onHideVideo;
         _onHideChannel = onHideChannel;
         _onOpenChannel = onOpenChannel;
+        _onPlayNext = onPlayNext;
+        _onAddToQueue = onAddToQueue;
+        _onAddToPlaylist = onAddToPlaylist;
+        WatchProgressRatio = Math.Clamp(watchProgressRatio, 0, 1);
     }
 
     public YouTubeSearchItem Item { get; }
@@ -63,6 +75,9 @@ public sealed partial class YouTubeSearchResultViewModel : ObservableObject, IDi
     public string DurationDisplay => Item.DurationDisplay;
     public string EffectiveThumbnailUrl => Item.EffectiveThumbnailUrl;
     public bool ShowRemoveFromHistory { get; }
+    public double WatchProgressRatio { get; }
+    public double WatchProgressPercent => Math.Round(WatchProgressRatio * 100.0, 1);
+    public bool HasWatchProgress => WatchProgressRatio is > 0.03 and < 0.96;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasThumbnail))]
@@ -114,6 +129,15 @@ public sealed partial class YouTubeSearchResultViewModel : ObservableObject, IDi
 
     [RelayCommand]
     private Task OpenChannelAsync() => _onOpenChannel is not null ? _onOpenChannel(Item) : Task.CompletedTask;
+
+    [RelayCommand]
+    private void PlayNext() => _onPlayNext?.Invoke(Item);
+
+    [RelayCommand]
+    private void AddToQueue() => _onAddToQueue?.Invoke(Item);
+
+    [RelayCommand]
+    private void AddToPlaylist() => _onAddToPlaylist?.Invoke(Item);
 
     public void Dispose()
     {
@@ -246,12 +270,20 @@ public sealed partial class TwitchCategoryTabViewModel : ObservableObject
 public sealed partial class TwitchStreamCardViewModel : ObservableObject, IDisposable
 {
     private readonly Func<TwitchLiveStream, Task> _onPlay;
+    private readonly Action<TwitchLiveStream>? _onPlayNext;
+    private readonly Action<TwitchLiveStream>? _onAddToQueue;
     private bool _disposed;
 
-    public TwitchStreamCardViewModel(TwitchLiveStream stream, Func<TwitchLiveStream, Task> onPlay)
+    public TwitchStreamCardViewModel(
+        TwitchLiveStream stream,
+        Func<TwitchLiveStream, Task> onPlay,
+        Action<TwitchLiveStream>? onPlayNext = null,
+        Action<TwitchLiveStream>? onAddToQueue = null)
     {
         Stream = stream;
         _onPlay = onPlay;
+        _onPlayNext = onPlayNext;
+        _onAddToQueue = onAddToQueue;
     }
 
     public TwitchLiveStream Stream { get; }
@@ -259,6 +291,8 @@ public sealed partial class TwitchStreamCardViewModel : ObservableObject, IDispo
     public string GameName => Stream.GameName;
     public string Title => Stream.Title;
     public string ViewersDisplay => Stream.ViewersDisplay;
+    public string UptimeDisplay => Stream.UptimeDisplay;
+    public bool HasUptime => !string.IsNullOrEmpty(UptimeDisplay);
     public string Language => Stream.Language.ToUpperInvariant();
 
     [ObservableProperty]
@@ -282,6 +316,12 @@ public sealed partial class TwitchStreamCardViewModel : ObservableObject, IDispo
 
     [RelayCommand]
     private Task PlayAsync() => _onPlay(Stream);
+
+    [RelayCommand]
+    private void PlayNext() => _onPlayNext?.Invoke(Stream);
+
+    [RelayCommand]
+    private void AddToQueue() => _onAddToQueue?.Invoke(Stream);
 
     public void Dispose()
     {
@@ -373,9 +413,12 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         YtDlpService ytDlp,
         YouTubeAudioService youtube,
         TwitchHelixService twitch,
+        LrclibService lrclib,
         AudioPlaybackEngine engine,
+        MediaQueueController queue,
         IDownloadDispatcher downloadDispatcher,
-        Action onOpenSettings)
+        Action onOpenSettings,
+        Action<MediaHandoffPayload>? onSwitchToVideo = null)
     {
         _module = module;
         _profileId = profileId;
@@ -401,6 +444,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         _engine.PositionChanged += OnEnginePositionChanged;
         _engine.PlaybackError += OnEnginePlaybackError;
 
+        InitializeAudioFeatures(lrclib, queue, onSwitchToVideo);
         RefreshModuleHeaderStatus();
         RefreshHiddenYouTubeCount();
         SyncPlaybackFromEngine();
@@ -632,7 +676,6 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
     {
         var intVol = Math.Clamp((int)Math.Round(value), 0, 200);
         _engine.Volume = intVol;
-        // Persist at most 100% across restarts so amplified sessions don't unexpectedly blast next launch.
         _database.SaveSetting(DatabaseService.KeyAudioVolume, Math.Min(intVol, 100).ToString());
     }
 
@@ -737,8 +780,24 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
     private YouTubeSearchResultViewModel CreateYouTubeCard(
         YouTubeSearchItem item,
         HashSet<string> savedIds,
-        bool isHistoryTab = false) =>
-        new(
+        bool isHistoryTab = false,
+        Dictionary<string, (double PositionSeconds, double DurationSeconds)>? progressMap = null)
+    {
+        double ratio = 0;
+        if (progressMap is not null &&
+            progressMap.TryGetValue(item.VideoId, out var prog) &&
+            prog.PositionSeconds > 3)
+        {
+            var dur = prog.DurationSeconds > 0
+                ? prog.DurationSeconds
+                : (item.Duration?.TotalSeconds ?? 0);
+            if (dur > 0)
+            {
+                ratio = Math.Clamp(prog.PositionSeconds / dur, 0, 1);
+            }
+        }
+
+        return new YouTubeSearchResultViewModel(
             item,
             PlayYouTubeSearchItemAsync,
             PromptAndDownloadYouTubeItemAsync,
@@ -749,7 +808,12 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
             onCopyLink: CopyYouTubeCardLinkAsync,
             onHideVideo: HideYouTubeVideoAsync,
             onHideChannel: HideYouTubeChannelAsync,
-            onOpenChannel: OpenChannelFromVideoAsync);
+            onOpenChannel: OpenChannelFromVideoAsync,
+            onPlayNext: EnqueueYouTubePlayNext,
+            onAddToQueue: EnqueueYouTubeLast,
+            onAddToPlaylist: OpenAddToPlaylistPicker,
+            watchProgressRatio: ratio);
+    }
 
     private void RefreshHiddenYouTubeCount() =>
         HiddenYouTubeCount = _database.GetHiddenYouTubeItemCount(_profileId);
@@ -934,6 +998,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -965,6 +1030,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -1332,8 +1398,11 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
                     _database.SaveSetting(DatabaseService.KeyAudioActivePlatform, "youtube");
                 }
 
-                ActivityNotice = "Loading YouTube playlist...";
-                var playlistItems = await _youtube.FetchPlaylistVideosAsync(normalized, 30, ct);
+                ActivityNotice = "Importing YouTube playlist tracks...";
+                var plRes = await _ytDlp.FetchYouTubePlaylistAsync(normalized, 150, ResolveConfiguredCookieArg(out _), ct);
+                var playlistItems = plRes.Success && plRes.Items.Count > 0
+                    ? plRes.Items
+                    : await _youtube.FetchPlaylistVideosAsync(normalized, 60, ct);
                 var filtered = FilterHiddenYouTubeItems(playlistItems);
                 ClearYouTubeSearchCards(disposePager: true);
                 var savedIds = _database.GetSavedYouTubeVideoIds(_profileId);
@@ -1342,7 +1411,10 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
                     SearchResults.Add(CreateYouTubeCard(hit, savedIds));
                 }
 
-                LastSearchQuery = "YouTube Playlist";
+                LoadedExternalPlaylistTitle = string.IsNullOrWhiteSpace(plRes.PlaylistTitle) ? "YouTube Playlist" : plRes.PlaylistTitle!;
+                LoadedExternalPlaylistUrl = normalized;
+                HasLoadedExternalPlaylist = SearchResults.Count > 0;
+                LastSearchQuery = LoadedExternalPlaylistTitle;
                 SearchFilterMode = "Videos";
                 HasSearchResults = SearchResults.Count > 0;
                 CanShowMoreYouTubeSearch = false;
@@ -1359,21 +1431,17 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
             else if (YouTubeAudioService.IsYouTubeUrl(normalized))
             {
                 ClearSearchResults();
-                ActivityNotice = "Extracting YouTube audio stream...";
-                var allowFallback = ReadBoolSetting(DatabaseService.KeyAudioYtDlpFallback, defaultValue: true);
-                var cookieArg = ResolveConfiguredCookieArg(out _);
-                var qualityPreset = _database.GetSetting(DatabaseService.KeyAudioQualityPreset) ?? "max";
-                var track = await _youtube.ExtractAudioOnlyAsync(
-                    normalized, allowFallback, ct, cookieArg, qualityPreset: qualityPreset);
-                await _engine.PlayAsync(track, ct);
                 var videoId = YouTubeAudioService.TryExtractYouTubeVideoId(normalized) ?? normalized;
-                RecordPlayedYouTube(new YouTubeSearchItem(videoId, track.Title, track.Channel, track.Duration, normalized));
-                ActivityNotice = string.Empty;
-                _actionLog.Log("Audio", $"Playing YouTube: {track.Title}");
+                var seedItem = QueuedMediaItem.FromYouTube(new YouTubeSearchItem(videoId, videoId, "YouTube", null, normalized));
+                _queue.SetSingleAndPlay(seedItem);
+                await PlayQueuedItemCoreAsync(seedItem, startSeconds: null, ct);
             }
             else if (YouTubeAudioService.IsTwitchUrl(normalized))
             {
                 ClearSearchResults();
+                var login = ExtractTwitchLoginFromUrl(normalized);
+                var seedItem = QueuedMediaItem.FromDirectUrl(normalized, $"{login} (Live Audio)", login, isLive: true, sourceType: "Twitch");
+                _queue.SetSingleAndPlay(seedItem);
                 await ExtractAndPlayTwitchUrlAsync(normalized, titleOverride: null, channelOverride: null, gameOverride: "Twitch", ct);
             }
             else
@@ -1453,6 +1521,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -1508,6 +1577,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -1773,7 +1843,11 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
                 {
                     if (existingUsers.Add(stream.UserId))
                     {
-                        var card = new TwitchStreamCardViewModel(stream, PlayTwitchStreamCardAsync);
+                        var card = new TwitchStreamCardViewModel(
+            stream,
+            PlayTwitchStreamCardAsync,
+            EnqueueTwitchPlayNext,
+            EnqueueTwitchLast);
                         LiveStreams.Add(card);
                         addedCards.Add(card);
                     }
@@ -1869,6 +1943,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
 
         _disposed = true;
 
+        DisposeAudioFeatures();
         _module.StateChanged -= OnModuleStateChanged;
         _module.StatusSummaryChanged -= OnModuleStatusSummaryChanged;
         _engine.PlaybackStateChanged -= OnEnginePlaybackStateChanged;
@@ -1994,52 +2069,19 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
             return;
         }
 
+        var queued = QueuedMediaItem.FromYouTube(item);
+        _queue.SetSingleAndPlay(queued);
         var ct = ResetWorkToken();
         IsBusy = true;
         try
         {
-            ActivityNotice = $"Loading audio for \"{item.Title}\"...";
-            var allowFallback = ReadBoolSetting(DatabaseService.KeyAudioYtDlpFallback, defaultValue: true);
-            var cookieArg = ResolveConfiguredCookieArg(out _);
-            var qualityPreset = _database.GetSetting(DatabaseService.KeyAudioQualityPreset) ?? "max";
-            var track = await _youtube.ExtractAudioOnlyAsync(
-                item.Url,
-                allowFallback,
-                ct,
-                cookieArg,
-                knownTitle: item.Title,
-                knownChannel: item.Channel,
-                knownDuration: item.Duration,
-                qualityPreset: qualityPreset);
-            await _engine.PlayAsync(track, ct);
-            var playedItem = new YouTubeSearchItem(
-                string.IsNullOrWhiteSpace(item.VideoId) ? (YouTubeAudioService.TryExtractYouTubeVideoId(item.Url) ?? item.Url) : item.VideoId,
-                string.IsNullOrWhiteSpace(track.Title) ? item.Title : track.Title,
-                string.IsNullOrWhiteSpace(track.Channel) ? item.Channel : track.Channel,
-                track.Duration ?? item.Duration,
-                item.Url,
-                item.ThumbnailUrl);
-            RecordPlayedYouTube(playedItem);
-            ActivityNotice = string.Empty;
-            _actionLog.Log("Audio", $"Playing YouTube: {track.Title}");
-        }
-        catch (OperationCanceledException)
-        {
-            ActivityNotice = string.Empty;
-        }
-        catch (Exception ex)
-        {
-            ActivityNotice = string.Empty;
-            if (!_disposed)
-            {
-                _actionLog.Log("Error", $"YouTube playback failed: {ex.Message}");
-                await _dialogService.ShowErrorAsync("YouTube Playback Error", $"Failed to play \"{item.Title}\".", ex.Message);
-            }
+            await PlayQueuedItemCoreAsync(queued, startSeconds: null, ct);
         }
         finally
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -2052,6 +2094,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
             return;
         }
 
+        _queue.SetSingleAndPlay(QueuedMediaItem.FromTwitch(stream));
         var ct = ResetWorkToken();
         IsBusy = true;
         try
@@ -2071,6 +2114,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -2191,6 +2235,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         YouTubeTabs.Add(new YouTubeFeedTabViewModel("For You", YouTubeFeedTabKind.AccountFyp, LoadYouTubeTabAsync));
         YouTubeTabs.Add(new YouTubeFeedTabViewModel("Subscriptions", YouTubeFeedTabKind.AccountSubscriptions, LoadYouTubeTabAsync));
         YouTubeTabs.Add(new YouTubeFeedTabViewModel("Saved", YouTubeFeedTabKind.Saved, LoadYouTubeTabAsync));
+        YouTubeTabs.Add(new YouTubeFeedTabViewModel("Playlists", YouTubeFeedTabKind.Playlists, LoadYouTubeTabAsync));
         YouTubeTabs.Add(new YouTubeFeedTabViewModel("History", YouTubeFeedTabKind.History, LoadYouTubeTabAsync));
 
         foreach (var topic in savedTopics)
@@ -2222,16 +2267,28 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         }
 
         IsHistoryTabSelected = tab.Kind == YouTubeFeedTabKind.History;
+        IsSavedTabSelected = tab.Kind == YouTubeFeedTabKind.Saved;
+        IsPlaylistsTabSelected = tab.Kind == YouTubeFeedTabKind.Playlists;
+        OpenedPlaylist = null;
         ClearSearchResults();
         YouTubeFeedError = string.Empty;
         ShowYouTubeBrowserPrompt = false;
         YouTubeBrowserPromptDetail = string.Empty;
         CanShowMoreYouTube = false;
 
+        if (tab.Kind == YouTubeFeedTabKind.Playlists)
+        {
+            ClearYouTubeFeedCards();
+            await LoadPlaylistsTabAsync();
+            return;
+        }
+
         var defaultCount = tab.Kind == YouTubeFeedTabKind.Topic ? DefaultYouTubeTopicCount : DefaultYouTubeFypCount;
         _youTubeLoadedLimit = defaultCount;
 
         var ct = ResetWorkToken();
+        ClearYouTubeFeedCards();
+        IsFeedLoading = true;
         IsBusy = true;
         try
         {
@@ -2309,10 +2366,13 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
 
             ClearYouTubeFeedCards();
             var savedIds = _database.GetSavedYouTubeVideoIds(_profileId);
+            var progressMap = ReadBoolSetting(DatabaseService.KeyMediaResumeEnabled, defaultValue: true)
+                ? _database.GetYouTubeWatchPositions(_profileId)
+                : null;
             var isHistory = tab.Kind == YouTubeFeedTabKind.History;
             foreach (var item in items)
             {
-                YouTubeFeedItems.Add(CreateYouTubeCard(item, savedIds, isHistory));
+                YouTubeFeedItems.Add(CreateYouTubeCard(item, savedIds, isHistory, progressMap));
             }
 
             _youtubeFeedLoaded = true;
@@ -2348,6 +2408,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -2450,7 +2511,11 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
             ClearLiveStreamCards();
             foreach (var s in page.Streams)
             {
-                LiveStreams.Add(new TwitchStreamCardViewModel(s, PlayTwitchStreamCardAsync));
+                LiveStreams.Add(new TwitchStreamCardViewModel(
+            s,
+            PlayTwitchStreamCardAsync,
+            EnqueueTwitchPlayNext,
+            EnqueueTwitchLast));
             }
 
             _twitchFeedLoaded = true;
@@ -2482,6 +2547,7 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -2583,6 +2649,9 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
         ActiveChannelTitle = string.Empty;
         SearchFilterMode = "All";
         HasSearchResults = false;
+        HasLoadedExternalPlaylist = false;
+        LoadedExternalPlaylistTitle = string.Empty;
+        LoadedExternalPlaylistUrl = string.Empty;
         CanShowMoreYouTubeSearch = false;
         OnPropertyChanged(nameof(ShowVideoSearchResults));
         OnPropertyChanged(nameof(ShowChannelSearchResults));
@@ -2683,10 +2752,18 @@ public sealed partial class AudioStreamerViewModel : ObservableObject, IDisposab
     private void OnModuleStatusSummaryChanged(object? sender, EventArgs e) => RefreshModuleHeaderStatus();
 
     private void OnEnginePlaybackStateChanged(object? sender, EventArgs e) =>
-        Dispatcher.UIThread.Post(SyncPlaybackFromEngine);
+        Dispatcher.UIThread.Post(() =>
+        {
+            SyncPlaybackFromEngine();
+            HandleAudioStateChangedFeatures();
+        });
 
     private void OnEnginePositionChanged(object? sender, EventArgs e) =>
-        Dispatcher.UIThread.Post(SyncPositionFromEngine);
+        Dispatcher.UIThread.Post(() =>
+        {
+            SyncPositionFromEngine();
+            HandleAudioPositionChangedFeatures();
+        });
 
     private void OnEnginePlaybackError(object? sender, string message) =>
         Dispatcher.UIThread.Post(() =>

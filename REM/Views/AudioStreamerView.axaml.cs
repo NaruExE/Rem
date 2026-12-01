@@ -57,4 +57,3 @@ public partial class AudioStreamerView : UserControl
         }
     }
 }
-

@@ -10,7 +10,6 @@
 
   <Grid RowDefinitions="Auto,Auto,*,Auto" Background="{DynamicResource AppBackgroundBrush}">
 
-    <!-- Hideable Top Module Status & Controls Bar -->
     <Border Grid.Row="0"
             IsVisible="{Binding ShowModuleHeader}"
             Background="{DynamicResource SurfaceBrush}"
@@ -70,7 +69,6 @@
       </Grid>
     </Border>
 
-    <!-- Top Input Bar (Hidden in Fullscreen) -->
     <Border Grid.Row="1"
             IsVisible="{Binding !IsFullscreen}"
             Background="{DynamicResource SurfaceBrush}"
@@ -145,7 +143,6 @@
           </Button>
         </Grid>
 
-        <!-- Collapsible Optional Referer Input -->
         <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsRefererVisible}">
           <TextBlock Grid.Column="0"
                      Text="Referer:"
@@ -168,17 +165,14 @@
       </StackPanel>
     </Border>
 
-    <!-- Main Stage: Dedicated VideoView (Left/Center, ZERO Overlays) + Collapsible Playlist Sidebar (Right) -->
     <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
 
-      <!-- CRITICAL: Dedicated native VideoView host with NO overlaid XAML controls -->
       <Border Grid.Column="0" Background="#000000" ClipToBounds="True">
         <vlc:VideoView x:Name="VlcVideoView"
                        HorizontalAlignment="Stretch"
                        VerticalAlignment="Stretch" />
       </Border>
 
-      <!-- Collapsible Right Playlist Sidebar -->
       <Border Grid.Column="1"
               Width="296"
               IsVisible="{Binding ShowPlaylistSidebar}"
@@ -187,7 +181,6 @@
               BorderThickness="1,0,0,0">
         <Grid RowDefinitions="Auto,*">
 
-          <!-- Playlist Picker + Actions Header -->
           <StackPanel Grid.Row="0" Spacing="8" Margin="14,12,14,10">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto">
               <TextBlock Grid.Column="0"
@@ -223,7 +216,6 @@
                       FontSize="11"
                       Margin="0,-2,0,0" />
 
-            <!-- Inline Create Playlist Box -->
             <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsCreatingPlaylist}">
               <TextBox Grid.Column="0"
                        Classes="rem"
@@ -259,7 +251,6 @@
             <Border Height="1" Background="{DynamicResource BorderSoftBrush}" Margin="0,2,0,0" />
           </StackPanel>
 
-          <!-- Playlist Items List -->
           <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="6" Margin="12,4,12,14">
               <TextBlock Text="No playlists yet. Click + above or 'Add to Playlist' to start a watchlist with auto-resume."
@@ -363,7 +354,6 @@
       </Border>
     </Grid>
 
-    <!-- Bottom Control Bar (Strictly BELOW VideoView — zero overlap, auto-hides after idle) -->
     <Border x:Name="BottomControlBar"
             Grid.Row="3"
             IsVisible="{Binding IsControlsVisible}"
@@ -373,7 +363,6 @@
             Padding="16,10,16,12">
       <StackPanel Spacing="7">
 
-        <!-- Optional External Subtitle URL Row -->
         <Grid ColumnDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding IsSubtitleUrlOpen}">
           <TextBlock Grid.Column="0"
                      Text="Subtitle URL:"
@@ -408,7 +397,6 @@
           </Button>
         </Grid>
 
-        <!-- Now Playing Title + VLC Tools (A-B, Aspect, Frame, Snapshot) + Buffering / Toast Status -->
         <Grid ColumnDefinitions="*,Auto,Auto">
           <TextBlock Grid.Column="0"
                      Text="{Binding CurrentTitle}"
@@ -474,7 +462,6 @@
           </Border>
         </Grid>
 
-        <!-- Seek Bar + Timestamps -->
         <Grid ColumnDefinitions="Auto,*,Auto">
           <TextBlock Grid.Column="0"
                      Text="{Binding PositionDisplay}"
@@ -497,10 +484,8 @@
                      Margin="10,0,0,0" />
         </Grid>
 
-        <!-- Transport, Audio/Subtitle Tracks, External Subs, Speed, Fullscreen, Headless & Kill -->
         <Grid ColumnDefinitions="Auto,*,Auto">
 
-          <!-- Left: Shuffle, Prev, Play/Pause, Next, Loop, Mute, Volume -->
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
             <Button Classes="rem-icon"
                     Command="{Binding ToggleShuffleCommand}"
@@ -612,7 +597,6 @@
                        IsVisible="{Binding IsVolumeBoosted}" />
           </StackPanel>
 
-          <!-- Center: Speed + Quality + Track Selectors + External Subtitles + Delay -->
           <StackPanel Grid.Column="1"
                       Orientation="Horizontal"
                       Spacing="5"
@@ -682,7 +666,6 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
 
-            <!-- External Subtitle Controls -->
             <Border CornerRadius="{DynamicResource ControlCornerRadius}"
                     Background="{DynamicResource SurfaceAltBrush}"
                     BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -743,7 +726,6 @@
             </Border>
           </StackPanel>
 
-          <!-- Right: Fullscreen + Headless + Kill -->
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Button Classes="rem-icon"
                     Command="{Binding ToggleFullscreenCommand}"

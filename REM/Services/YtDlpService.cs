@@ -18,6 +18,7 @@ public sealed record YtDlpResult(
 public sealed class YtDlpService
 {
     private const string LatestYtDlpWindowsUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+    private const string LatestYtDlpChecksumsUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
     private static readonly SemaphoreSlim DownloadGate = new(1, 1);
 
     public string ManagedToolsDirectory { get; } = Path.Combine(
@@ -64,6 +65,13 @@ public sealed class YtDlpService
                 };
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("REM/1.0");
 
+                var sumsText = await http.GetStringAsync(LatestYtDlpChecksumsUrl, cancellationToken).ConfigureAwait(false);
+                var expectedHash = ToolIntegrityHelper.ParseSha256Sums(sumsText, "yt-dlp.exe");
+                if (string.IsNullOrWhiteSpace(expectedHash))
+                {
+                    return null;
+                }
+
                 using var resp = await http.GetAsync(
                     LatestYtDlpWindowsUrl,
                     HttpCompletionOption.ResponseHeadersRead,
@@ -76,7 +84,10 @@ public sealed class YtDlpService
                     await remoteStream.CopyToAsync(localStream, cancellationToken).ConfigureAwait(false);
                 }
 
-                var (valid, _, _) = ToolIntegrityHelper.ValidateExecutableAndHash(tempPath, minBytes: 1_000_000);
+                var (valid, _, _) = ToolIntegrityHelper.ValidateExecutableAndHash(
+                    tempPath,
+                    expectedSha256Hex: expectedHash,
+                    minBytes: 1_000_000);
                 if (!valid)
                 {
                     try { File.Delete(tempPath); } catch { }
@@ -138,7 +149,6 @@ public sealed class YtDlpService
                 }
                 catch
                 {
-                    // Ignore malformed PATH entries.
                 }
             }
         }
@@ -148,6 +158,7 @@ public sealed class YtDlpService
 
     public string? DetectZenProfileDirectory()
     {
+        // yt-dlp expects `--cookies-from-browser firefox:<path>` for Zen, don't ask why it works it just does
         try
         {
             var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -267,7 +278,6 @@ public sealed class YtDlpService
         }
         catch
         {
-            // Ignore unreadable profile folders.
         }
 
         return null;
@@ -604,8 +614,19 @@ public sealed class YtDlpService
         try
         {
             using var doc = JsonDocument.Parse(jsonLine);
-            var root = doc.RootElement;
+            return TryParseFeedElement(doc.RootElement, out item);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
+    private static bool TryParseFeedElement(JsonElement root, out YouTubeSearchItem? item)
+    {
+        item = null;
+        try
+        {
             var id = GetStringProperty(root, "id");
             var title = GetStringProperty(root, "title");
             if (string.IsNullOrWhiteSpace(id) ||
@@ -665,6 +686,247 @@ public sealed class YtDlpService
         }
     }
 
+    public async Task<(bool Success, string? PlaylistTitle, List<YouTubeSearchItem> Items, string? ErrorMessage)> FetchYouTubePlaylistAsync(
+        string playlistUrl,
+        int maxItems = 150,
+        string? cookieBrowserArg = null,
+        CancellationToken cancellationToken = default)
+    {
+        var items = new List<YouTubeSearchItem>();
+        if (string.IsNullOrWhiteSpace(playlistUrl))
+        {
+            return (false, null, items, "Playlist URL cannot be empty.");
+        }
+
+        var exePath = await EnsureExecutableAsync(cancellationToken).ConfigureAwait(false);
+        if (exePath is null)
+        {
+            return (false, null, items, "yt-dlp.exe was not found and automatic download failed.");
+        }
+
+        var psi = CreateStartInfo(exePath);
+        psi.ArgumentList.Add("--flat-playlist");
+        psi.ArgumentList.Add("--dump-single-json");
+        psi.ArgumentList.Add("--playlist-end");
+        psi.ArgumentList.Add(Math.Clamp(maxItems, 5, 300).ToString());
+        psi.ArgumentList.Add("--no-warnings");
+        psi.ArgumentList.Add("--ignore-errors");
+        psi.ArgumentList.Add("--force-ipv4");
+        if (!string.IsNullOrWhiteSpace(cookieBrowserArg))
+        {
+            psi.ArgumentList.Add("--cookies-from-browser");
+            psi.ArgumentList.Add(cookieBrowserArg);
+        }
+
+        psi.ArgumentList.Add(playlistUrl.Trim());
+
+        var (exitCode, stdout, stderr, cancelled, errorMsg) = await RunProcessAsync(psi, cancellationToken).ConfigureAwait(false);
+        if (cancelled)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+
+        if (errorMsg is not null)
+        {
+            return (false, null, items, errorMsg);
+        }
+
+        if (string.IsNullOrWhiteSpace(stdout))
+        {
+            return (false, null, items, string.IsNullOrWhiteSpace(stderr) ? $"yt-dlp exited with code {exitCode}." : stderr);
+        }
+
+        string? playlistTitle = null;
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            using var doc = JsonDocument.Parse(stdout);
+            var root = doc.RootElement;
+            playlistTitle = GetStringProperty(root, "title");
+
+            if (root.TryGetProperty("entries", out var entries) && entries.ValueKind == JsonValueKind.Array)
+            {
+                var fallbackUploader = GetStringProperty(root, "uploader") ?? GetStringProperty(root, "channel");
+                foreach (var entry in entries.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    if (TryParseFeedElement(entry, out var item) && item is not null && seenIds.Add(item.VideoId))
+                    {
+                        if (item.Channel == "YouTube" && !string.IsNullOrWhiteSpace(fallbackUploader))
+                        {
+                            item = item with { Channel = fallbackUploader };
+                        }
+
+                        items.Add(item);
+                    }
+                }
+            }
+            else if (TryParseFeedElement(root, out var singleItem) && singleItem is not null)
+            {
+                items.Add(singleItem);
+            }
+        }
+        catch (Exception ex)
+        {
+            return (false, null, items, $"Could not parse playlist metadata: {ex.Message}");
+        }
+
+        if (items.Count == 0)
+        {
+            return (false, playlistTitle, items, string.IsNullOrWhiteSpace(stderr) ? "No playable videos found in playlist." : stderr);
+        }
+
+        return (true, playlistTitle, items, null);
+    }
+
+    public async Task<(List<MediaChapter> Chapters, List<MediaSubtitleTrackInfo> Subtitles)> FetchVideoChaptersAndSubtitlesAsync(
+        string videoUrl,
+        bool includeSubtitles,
+        CancellationToken cancellationToken)
+    {
+        var chapters = new List<MediaChapter>();
+        var subtitles = new List<MediaSubtitleTrackInfo>();
+        if (string.IsNullOrWhiteSpace(videoUrl))
+        {
+            return (chapters, subtitles);
+        }
+
+        var exePath = await EnsureExecutableAsync(cancellationToken).ConfigureAwait(false);
+        if (exePath is null)
+        {
+            return (chapters, subtitles);
+        }
+
+        var psi = CreateStartInfo(exePath);
+        psi.ArgumentList.Add("--dump-single-json");
+        psi.ArgumentList.Add("--skip-download");
+        psi.ArgumentList.Add("--no-playlist");
+        psi.ArgumentList.Add("--no-warnings");
+        psi.ArgumentList.Add("--force-ipv4");
+        psi.ArgumentList.Add("--cache-dir");
+        psi.ArgumentList.Add(CacheDirectory);
+        psi.ArgumentList.Add(videoUrl.Trim());
+
+        var (exitCode, stdout, _, cancelled, _) = await RunProcessAsync(psi, cancellationToken).ConfigureAwait(false);
+        if (cancelled)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+
+        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdout))
+        {
+            return (chapters, subtitles);
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(stdout);
+            var root = doc.RootElement;
+
+            if (root.TryGetProperty("chapters", out var chaptersProp) && chaptersProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var ch in chaptersProp.EnumerateArray())
+                {
+                    if (!ch.TryGetProperty("start_time", out var stProp) || stProp.ValueKind != JsonValueKind.Number)
+                    {
+                        continue;
+                    }
+
+                    var start = stProp.GetDouble();
+                    var end = ch.TryGetProperty("end_time", out var etProp) && etProp.ValueKind == JsonValueKind.Number
+                        ? etProp.GetDouble()
+                        : start;
+                    var title = GetStringProperty(ch, "title") ?? $"Chapter {chapters.Count + 1}";
+                    chapters.Add(new MediaChapter(Math.Max(0, start), Math.Max(start, end), title));
+                }
+            }
+
+            if (includeSubtitles)
+            {
+                var seenLangs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                CollectSubtitleTracks(root, "subtitles", isAutoGenerated: false, seenLangs, subtitles);
+                CollectSubtitleTracks(root, "automatic_captions", isAutoGenerated: true, seenLangs, subtitles);
+            }
+        }
+        catch
+        {
+        }
+
+        return (chapters, subtitles);
+    }
+
+    private static void CollectSubtitleTracks(
+        JsonElement root,
+        string propertyName,
+        bool isAutoGenerated,
+        HashSet<string> seenKeys,
+        List<MediaSubtitleTrackInfo> target)
+    {
+        if (!root.TryGetProperty(propertyName, out var dictProp) || dictProp.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        var preferredLangs = new[] { "en", "en-US", "en-GB", "ar", "es", "fr", "de", "ja", "ko" };
+        IEnumerable<JsonProperty> ordered = dictProp.EnumerateObject()
+            .OrderByDescending(p => Array.IndexOf(preferredLangs, p.Name) >= 0 ? 100 - Array.IndexOf(preferredLangs, p.Name) : 0)
+            .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var langProp in ordered)
+        {
+            if (target.Count >= 14)
+            {
+                break;
+            }
+
+            if (string.Equals(langProp.Name, "live_chat", StringComparison.OrdinalIgnoreCase) ||
+                langProp.Value.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            var dedupKey = $"{langProp.Name}|{(isAutoGenerated ? 1 : 0)}";
+            if (!seenKeys.Add(dedupKey))
+            {
+                continue;
+            }
+
+            string? bestUrl = null;
+            string? langLabel = null;
+            foreach (var fmt in langProp.Value.EnumerateArray())
+            {
+                var ext = GetStringProperty(fmt, "ext");
+                var url = GetStringProperty(fmt, "url");
+                langLabel ??= GetStringProperty(fmt, "name");
+                if (string.IsNullOrWhiteSpace(url))
+                {
+                    continue;
+                }
+
+                if (string.Equals(ext, "vtt", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ext, "srt", StringComparison.OrdinalIgnoreCase))
+                {
+                    bestUrl = url;
+                    if (string.Equals(ext, "vtt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(bestUrl))
+            {
+                var baseLabel = string.IsNullOrWhiteSpace(langLabel) ? langProp.Name : langLabel;
+                var displayLabel = isAutoGenerated ? $"{baseLabel} (Auto)" : baseLabel;
+                target.Add(new MediaSubtitleTrackInfo(langProp.Name, displayLabel, bestUrl, isAutoGenerated));
+            }
+        }
+    }
+
     private static string? GetStringProperty(JsonElement element, string propertyName)
     {
         if (element.TryGetProperty(propertyName, out var prop) && prop.ValueKind == JsonValueKind.String)
@@ -710,7 +972,6 @@ public sealed class YtDlpService
                 }
                 catch
                 {
-                    // Ignore kill race.
                 }
             });
 

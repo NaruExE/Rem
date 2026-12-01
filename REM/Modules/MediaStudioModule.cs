@@ -8,10 +8,6 @@ using REM.Views;
 
 namespace REM.Modules;
 
-/// <summary>
-/// Standalone "Compress &amp; Convert" FFmpeg Studio module supporting Discord target-size encoding,
-/// lossless/re-encoded clipping, video/audio/image conversion, background headless runs, and clean teardown.
-/// </summary>
 public sealed class MediaStudioModule : IAppModule, IHeaderConfigurableModule, ICloseableModule, IVlcPlayMediaModule
 {
     private readonly DatabaseService _database;

@@ -4,10 +4,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Coordinates URL routing (yt-dlp vs aria2c), concurrency limits, SQLite download history,
-/// and aria2 active polling strictly while jobs are running.
-/// </summary>
 public sealed class DownloadQueueService : IDisposable
 {
     private static readonly HashSet<string> YtDlpHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -121,7 +117,6 @@ public sealed class DownloadQueueService : IDisposable
                 ? parsed
                 : DownloadJobStatus.Failed;
 
-            // Any stale "Downloading"/"Probing"/"Queued" rows from an earlier crashed session show as Cancelled/Retryable.
             if (status is DownloadJobStatus.Downloading or DownloadJobStatus.Probing or DownloadJobStatus.Queued)
             {
                 status = DownloadJobStatus.Cancelled;

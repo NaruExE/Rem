@@ -37,6 +37,15 @@ public sealed class DatabaseService
     public const string KeyWatchTwitchEmotesEnabled = "WatchTwitchEmotesEnabled";
     public const string KeyWatchSevenTvEmotesEnabled = "WatchSevenTvEmotesEnabled";
     public const string KeyWatchShowThumbnails = "WatchShowThumbnails";
+    public const string KeyMediaPreResolveNext = "MediaPreResolveNext";
+    public const string KeyMediaResumeEnabled = "MediaResumeEnabled";
+    public const string KeyMediaChaptersEnabled = "MediaChaptersEnabled";
+    public const string KeyMediaGlobalKeysEnabled = "MediaGlobalKeysEnabled";
+    public const string KeyAudioEqEnabled = "AudioEqEnabled";
+    public const string KeyAudioEqPreset = "AudioEqPreset";
+    public const string KeyAudioSpeed = "AudioSpeed";
+    public const string KeyWatchSubtitlesEnabled = "WatchSubtitlesEnabled";
+    public const string KeyWatchSponsorBlockEnabled = "WatchSponsorBlockEnabled";
     public const string KeySpotifyClientId = "SpotifyClientId";
     public const string KeySpotifySoloistApiKey = "SpotifySoloistApiKey";
     public const string KeySpotifyAccessToken = "SpotifyAccessToken";
@@ -89,16 +98,32 @@ public sealed class DatabaseService
     private readonly string _connectionString;
 
     public DatabaseService()
+        : this(GetDefaultDatabasePath())
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var dataDir = Path.Combine(appData, "REM");
-        Directory.CreateDirectory(dataDir);
-        DatabasePath = Path.Combine(dataDir, "rem.db");
+    }
+
+    internal DatabaseService(string databasePath)
+    {
+        var dir = Path.GetDirectoryName(databasePath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        DatabasePath = databasePath;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate
         }.ToString();
+    }
+
+    private static string GetDefaultDatabasePath()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var dataDir = Path.Combine(appData, "REM");
+        Directory.CreateDirectory(dataDir);
+        return Path.Combine(dataDir, "rem.db");
     }
 
     public string DatabasePath { get; }
@@ -361,11 +386,39 @@ public sealed class DatabaseService
                     UNIQUE (ProfileId, Kind, ItemKey),
                     FOREIGN KEY (ProfileId) REFERENCES Profiles(Id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS MediaPlaylists (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ProfileId INTEGER NOT NULL,
+                    Name TEXT NOT NULL,
+                    Description TEXT NOT NULL DEFAULT '',
+                    CoverThumbnailUrl TEXT NULL,
+                    SourcePlaylistUrl TEXT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL,
+                    FOREIGN KEY (ProfileId) REFERENCES Profiles(Id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS MediaPlaylistItems (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    PlaylistId INTEGER NOT NULL,
+                    Position INTEGER NOT NULL,
+                    VideoId TEXT NOT NULL,
+                    Title TEXT NOT NULL,
+                    Channel TEXT NOT NULL,
+                    DurationSeconds INTEGER NOT NULL DEFAULT 0,
+                    Url TEXT NOT NULL,
+                    ThumbnailUrl TEXT NULL,
+                    SourceType TEXT NOT NULL DEFAULT 'YouTube',
+                    AddedAt TEXT NOT NULL,
+                    FOREIGN KEY (PlaylistId) REFERENCES MediaPlaylists(Id) ON DELETE CASCADE
+                );
                 """;
             cmd.ExecuteNonQuery();
         }
 
         EnsureProfilesAvatarPathColumn(connection);
+        EnsureYouTubeWatchHistoryProgressColumn(connection);
         MigratePlaintextSecretsToDpapi(connection);
     }
 
@@ -871,6 +924,389 @@ public sealed class DatabaseService
         cmd.ExecuteNonQuery();
     }
 
+    private static void EnsureYouTubeWatchHistoryProgressColumn(SqliteConnection connection)
+    {
+        using var check = connection.CreateCommand();
+        check.CommandText = "PRAGMA table_info(YouTubeWatchHistory);";
+        var hasPos = false;
+        using (var reader = check.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), "PositionSeconds", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasPos = true;
+                    break;
+                }
+            }
+        }
+
+        if (!hasPos)
+        {
+            using var alter = connection.CreateCommand();
+            alter.CommandText = "ALTER TABLE YouTubeWatchHistory ADD COLUMN PositionSeconds REAL NOT NULL DEFAULT 0;";
+            alter.ExecuteNonQuery();
+        }
+    }
+
+    public void SaveYouTubeWatchPosition(long profileId, string videoId, double positionSeconds, double durationSeconds)
+    {
+        if (profileId <= 0 || string.IsNullOrWhiteSpace(videoId) || positionSeconds < 0)
+        {
+            return;
+        }
+
+        var cleanId = videoId.Trim();
+        var cleanDur = durationSeconds > 0 ? (long)Math.Round(durationSeconds) : 0L;
+
+        using var connection = OpenConnection();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE YouTubeWatchHistory
+            SET PositionSeconds = $pos,
+                DurationSeconds = CASE WHEN $dur > 0 AND DurationSeconds <= 0 THEN $dur ELSE DurationSeconds END,
+                WatchedAt = $watchedAt
+            WHERE ProfileId = $profileId AND VideoId = $videoId;
+            """;
+        cmd.Parameters.AddWithValue("$pos", positionSeconds);
+        cmd.Parameters.AddWithValue("$dur", cleanDur);
+        cmd.Parameters.AddWithValue("$watchedAt", DateTime.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$profileId", profileId);
+        cmd.Parameters.AddWithValue("$videoId", cleanId);
+        cmd.ExecuteNonQuery();
+    }
+
+    public Dictionary<string, (double PositionSeconds, double DurationSeconds)> GetYouTubeWatchPositions(long profileId)
+    {
+        var map = new Dictionary<string, (double PositionSeconds, double DurationSeconds)>(StringComparer.Ordinal);
+        if (profileId <= 0)
+        {
+            return map;
+        }
+
+        using var connection = OpenConnection();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT VideoId, PositionSeconds, DurationSeconds
+            FROM YouTubeWatchHistory
+            WHERE ProfileId = $profileId AND PositionSeconds > 0;
+            """;
+        cmd.Parameters.AddWithValue("$profileId", profileId);
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var id = reader.GetString(0);
+            var pos = reader.IsDBNull(1) ? 0.0 : reader.GetDouble(1);
+            var dur = reader.IsDBNull(2) ? 0.0 : reader.GetDouble(2);
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                map[id] = (pos, dur);
+            }
+        }
+
+        return map;
+    }
+
+    public List<MediaPlaylistRecord> GetMediaPlaylists(long profileId)
+    {
+        var list = new List<MediaPlaylistRecord>();
+        if (profileId <= 0)
+        {
+            return list;
+        }
+
+        using var connection = OpenConnection();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT p.Id, p.ProfileId, p.Name, p.Description, p.CoverThumbnailUrl, p.SourcePlaylistUrl,
+                   p.CreatedAt, p.UpdatedAt,
+                   COUNT(i.Id) AS ItemCount,
+                   COALESCE(SUM(i.DurationSeconds), 0) AS TotalDurationSeconds
+            FROM MediaPlaylists p
+            LEFT JOIN MediaPlaylistItems i ON i.PlaylistId = p.Id
+            WHERE p.ProfileId = $profileId
+            GROUP BY p.Id
+            ORDER BY p.UpdatedAt DESC, p.Id DESC;
+            """;
+        cmd.Parameters.AddWithValue("$profileId", profileId);
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            list.Add(new MediaPlaylistRecord(
+                Id: reader.GetInt64(0),
+                ProfileId: reader.GetInt64(1),
+                Name: reader.GetString(2),
+                Description: reader.GetString(3),
+                CoverThumbnailUrl: reader.IsDBNull(4) ? null : reader.GetString(4),
+                SourcePlaylistUrl: reader.IsDBNull(5) ? null : reader.GetString(5),
+                CreatedAt: DateTime.TryParse(reader.GetString(6), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var ca) ? ca : DateTime.UtcNow,
+                UpdatedAt: DateTime.TryParse(reader.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var ua) ? ua : DateTime.UtcNow,
+                ItemCount: reader.GetInt32(8),
+                TotalDurationSeconds: reader.GetInt32(9)));
+        }
+
+        return list;
+    }
+
+    public MediaPlaylistRecord CreateMediaPlaylist(
+        long profileId,
+        string name,
+        string? description = null,
+        string? coverThumbnailUrl = null,
+        string? sourcePlaylistUrl = null)
+    {
+        var cleanName = string.IsNullOrWhiteSpace(name) ? "New Playlist" : name.Trim();
+        var cleanDesc = string.IsNullOrWhiteSpace(description) ? string.Empty : description.Trim();
+        var now = DateTime.UtcNow;
+        var nowStr = now.ToString("O");
+
+        using var connection = OpenConnection();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO MediaPlaylists (ProfileId, Name, Description, CoverThumbnailUrl, SourcePlaylistUrl, CreatedAt, UpdatedAt)
+            VALUES ($profileId, $name, $desc, $cover, $src, $created, $updated);
+            SELECT last_insert_rowid();
+            """;
+        cmd.Parameters.AddWithValue("$profileId", profileId);
+        cmd.Parameters.AddWithValue("$name", cleanName);
+        cmd.Parameters.AddWithValue("$desc", cleanDesc);
+        cmd.Parameters.AddWithValue("$cover", (object?)coverThumbnailUrl ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$src", (object?)sourcePlaylistUrl ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$created", nowStr);
+        cmd.Parameters.AddWithValue("$updated", nowStr);
+        var id = Convert.ToInt64(cmd.ExecuteScalar());
+
+        return new MediaPlaylistRecord(
+            Id: id,
+            ProfileId: profileId,
+            Name: cleanName,
+            Description: cleanDesc,
+            CoverThumbnailUrl: coverThumbnailUrl,
+            SourcePlaylistUrl: sourcePlaylistUrl,
+            ItemCount: 0,
+            TotalDurationSeconds: 0,
+            CreatedAt: now,
+            UpdatedAt: now);
+    }
+
+    public void RenameMediaPlaylist(long profileId, long playlistId, string newName)
+    {
+        if (profileId <= 0 || playlistId <= 0 || string.IsNullOrWhiteSpace(newName))
+        {
+            return;
+        }
+
+        using var connection = OpenConnection();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE MediaPlaylists
+            SET Name = $name, UpdatedAt = $updated
+            WHERE Id = $id AND ProfileId = $profileId;
+            """;
+        cmd.Parameters.AddWithValue("$name", newName.Trim());
+        cmd.Parameters.AddWithValue("$updated", DateTime.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$id", playlistId);
+        cmd.Parameters.AddWithValue("$profileId", profileId);
+        cmd.ExecuteNonQuery();
+    }
+
+    public void DeleteMediaPlaylist(long profileId, long playlistId)
+    {
+        if (profileId <= 0 || playlistId <= 0)
+        {
+            return;
+        }
+
+        using var connection = OpenConnection();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "DELETE FROM MediaPlaylists WHERE Id = $id AND ProfileId = $profileId;";
+        cmd.Parameters.AddWithValue("$id", playlistId);
+        cmd.Parameters.AddWithValue("$profileId", profileId);
+        cmd.ExecuteNonQuery();
+    }
+
+    public List<MediaPlaylistItemRecord> GetMediaPlaylistItems(long playlistId)
+    {
+        var list = new List<MediaPlaylistItemRecord>();
+        if (playlistId <= 0)
+        {
+            return list;
+        }
+
+        using var connection = OpenConnection();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT Id, PlaylistId, Position, VideoId, Title, Channel, DurationSeconds, Url, ThumbnailUrl, SourceType, AddedAt
+            FROM MediaPlaylistItems
+            WHERE PlaylistId = $playlistId
+            ORDER BY Position ASC, Id ASC;
+            """;
+        cmd.Parameters.AddWithValue("$playlistId", playlistId);
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            list.Add(new MediaPlaylistItemRecord(
+                Id: reader.GetInt64(0),
+                PlaylistId: reader.GetInt64(1),
+                Position: reader.GetInt32(2),
+                VideoId: reader.GetString(3),
+                Title: reader.GetString(4),
+                Channel: reader.GetString(5),
+                DurationSeconds: reader.GetInt32(6),
+                Url: reader.GetString(7),
+                ThumbnailUrl: reader.IsDBNull(8) ? null : reader.GetString(8),
+                SourceType: reader.GetString(9),
+                AddedAt: DateTime.TryParse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var aa) ? aa : DateTime.UtcNow));
+        }
+
+        return list;
+    }
+
+    public void AddMediaPlaylistItems(long playlistId, IEnumerable<QueuedMediaItem> items)
+    {
+        if (playlistId <= 0)
+        {
+            return;
+        }
+
+        var batch = items.ToList();
+        if (batch.Count == 0)
+        {
+            return;
+        }
+
+        using var connection = OpenConnection();
+        using var tx = connection.BeginTransaction();
+
+        var maxPos = 0;
+        using (var posCmd = connection.CreateCommand())
+        {
+            posCmd.Transaction = tx;
+            posCmd.CommandText = "SELECT COALESCE(MAX(Position), 0) FROM MediaPlaylistItems WHERE PlaylistId = $pid;";
+            posCmd.Parameters.AddWithValue("$pid", playlistId);
+            maxPos = Convert.ToInt32(posCmd.ExecuteScalar());
+        }
+
+        var now = DateTime.UtcNow.ToString("O");
+        string? firstThumb = null;
+
+        foreach (var item in batch)
+        {
+            maxPos++;
+            firstThumb ??= item.ThumbnailUrl;
+
+            using var ins = connection.CreateCommand();
+            ins.Transaction = tx;
+            ins.CommandText = """
+                INSERT INTO MediaPlaylistItems (PlaylistId, Position, VideoId, Title, Channel, DurationSeconds, Url, ThumbnailUrl, SourceType, AddedAt)
+                VALUES ($pid, $pos, $vid, $title, $channel, $dur, $url, $thumb, $src, $added);
+                """;
+            ins.Parameters.AddWithValue("$pid", playlistId);
+            ins.Parameters.AddWithValue("$pos", maxPos);
+            ins.Parameters.AddWithValue("$vid", string.IsNullOrWhiteSpace(item.VideoId) ? item.Url : item.VideoId);
+            ins.Parameters.AddWithValue("$title", string.IsNullOrWhiteSpace(item.Title) ? item.Url : item.Title);
+            ins.Parameters.AddWithValue("$channel", string.IsNullOrWhiteSpace(item.Channel) ? "YouTube" : item.Channel);
+            ins.Parameters.AddWithValue("$dur", item.Duration is { } d ? Math.Max(0, (int)d.TotalSeconds) : 0);
+            ins.Parameters.AddWithValue("$url", item.Url);
+            ins.Parameters.AddWithValue("$thumb", (object?)item.ThumbnailUrl ?? DBNull.Value);
+            ins.Parameters.AddWithValue("$src", string.IsNullOrWhiteSpace(item.SourceType) ? "YouTube" : item.SourceType);
+            ins.Parameters.AddWithValue("$added", now);
+            ins.ExecuteNonQuery();
+        }
+
+        using (var upd = connection.CreateCommand())
+        {
+            upd.Transaction = tx;
+            upd.CommandText = """
+                UPDATE MediaPlaylists
+                SET CoverThumbnailUrl = COALESCE(CoverThumbnailUrl, $cover),
+                    UpdatedAt = $updated
+                WHERE Id = $pid;
+                """;
+            upd.Parameters.AddWithValue("$cover", (object?)firstThumb ?? DBNull.Value);
+            upd.Parameters.AddWithValue("$updated", now);
+            upd.Parameters.AddWithValue("$pid", playlistId);
+            upd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+    }
+
+    public void RemoveMediaPlaylistItem(long playlistId, long itemId)
+    {
+        if (playlistId <= 0 || itemId <= 0)
+        {
+            return;
+        }
+
+        using var connection = OpenConnection();
+        using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "DELETE FROM MediaPlaylistItems WHERE Id = $id AND PlaylistId = $pid;";
+            cmd.Parameters.AddWithValue("$id", itemId);
+            cmd.Parameters.AddWithValue("$pid", playlistId);
+            cmd.ExecuteNonQuery();
+        }
+
+        using var upd = connection.CreateCommand();
+        upd.CommandText = "UPDATE MediaPlaylists SET UpdatedAt = $updated WHERE Id = $pid;";
+        upd.Parameters.AddWithValue("$updated", DateTime.UtcNow.ToString("O"));
+        upd.Parameters.AddWithValue("$pid", playlistId);
+        upd.ExecuteNonQuery();
+    }
+
+    public void MoveMediaPlaylistItem(long playlistId, long itemId, int delta)
+    {
+        if (playlistId <= 0 || itemId <= 0 || delta == 0)
+        {
+            return;
+        }
+
+        var items = GetMediaPlaylistItems(playlistId);
+        var idx = items.FindIndex(x => x.Id == itemId);
+        if (idx < 0)
+        {
+            return;
+        }
+
+        var targetIdx = Math.Clamp(idx + delta, 0, items.Count - 1);
+        if (targetIdx == idx)
+        {
+            return;
+        }
+
+        var moved = items[idx];
+        items.RemoveAt(idx);
+        items.Insert(targetIdx, moved);
+
+        using var connection = OpenConnection();
+        using var tx = connection.BeginTransaction();
+        for (var i = 0; i < items.Count; i++)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "UPDATE MediaPlaylistItems SET Position = $pos WHERE Id = $id AND PlaylistId = $pid;";
+            cmd.Parameters.AddWithValue("$pos", i + 1);
+            cmd.Parameters.AddWithValue("$id", items[i].Id);
+            cmd.Parameters.AddWithValue("$pid", playlistId);
+            cmd.ExecuteNonQuery();
+        }
+
+        using (var upd = connection.CreateCommand())
+        {
+            upd.Transaction = tx;
+            upd.CommandText = "UPDATE MediaPlaylists SET UpdatedAt = $updated WHERE Id = $pid;";
+            upd.Parameters.AddWithValue("$updated", DateTime.UtcNow.ToString("O"));
+            upd.Parameters.AddWithValue("$pid", playlistId);
+            upd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+    }
+
     public (HashSet<string> VideoIds, HashSet<string> Channels) GetHiddenYouTubeFilters(long profileId)
     {
         var videoIds = new HashSet<string>(StringComparer.Ordinal);
@@ -1311,7 +1747,20 @@ public sealed class DatabaseService
             return true;
         }
 
-        return PasswordHasher.VerifyPassword(password, salt, hash);
+        var verified = PasswordHasher.VerifyPassword(password, salt, hash);
+        if (verified && PasswordHasher.NeedsUpgrade(hash))
+        {
+            reader.Close();
+            var (newSalt, newHash) = PasswordHasher.HashPassword(password);
+            using var upgradeCmd = connection.CreateCommand();
+            upgradeCmd.CommandText = "UPDATE Profiles SET PasswordSalt = $salt, PasswordHash = $hash WHERE Id = $id;";
+            upgradeCmd.Parameters.AddWithValue("$salt", newSalt);
+            upgradeCmd.Parameters.AddWithValue("$hash", newHash);
+            upgradeCmd.Parameters.AddWithValue("$id", profileId);
+            upgradeCmd.ExecuteNonQuery();
+        }
+
+        return verified;
     }
 
     public void DeleteProfile(long profileId)
@@ -2314,7 +2763,6 @@ public sealed class DatabaseService
             await insertCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        // Keep history bounded so SQLite stays tiny.
         await using var pruneCmd = connection.CreateCommand();
         pruneCmd.CommandText = """
             DELETE FROM SpotifyPlayHistory
@@ -2972,7 +3420,13 @@ public sealed class DatabaseService
                 var val = reader.GetString(1);
                 if (SecretKeys.Contains(key) && !SecretProtectionService.IsProtected(val))
                 {
-                    updates.Add((key, SecretProtectionService.Protect(val)));
+                    try
+                    {
+                        updates.Add((key, SecretProtectionService.Protect(val)));
+                    }
+                    catch
+                    {
+                    }
                 }
             }
         }
@@ -2992,6 +3446,7 @@ public sealed class DatabaseService
         var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var pragma = connection.CreateCommand();
+        // cap sqlite page cache at ~2MB instead of hoarding heap for a tiny local db
         pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA cache_size = -2000; PRAGMA temp_store = MEMORY;";
         pragma.ExecuteNonQuery();
         return connection;

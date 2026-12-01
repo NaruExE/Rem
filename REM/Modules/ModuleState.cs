@@ -7,4 +7,3 @@ public enum ModuleState
     RunningHeadless,
     Paused
 }
-

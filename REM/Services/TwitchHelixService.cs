@@ -71,7 +71,6 @@ public sealed class TwitchHelixService : IDisposable
         }
         catch
         {
-            // Optional lookup for 7TV emotes on direct URLs.
         }
 
         return null;
@@ -239,7 +238,6 @@ public sealed class TwitchHelixService : IDisposable
                 }
                 catch
                 {
-                    // Ignore listener stop race.
                 }
             });
 
@@ -492,10 +490,17 @@ public sealed class TwitchHelixService : IDisposable
                 var viewers = item.TryGetProperty("viewer_count", out var vc) ? vc.GetInt32() : 0;
                 var language = item.TryGetProperty("language", out var lang) ? lang.GetString() ?? "" : "";
                 var thumb = item.TryGetProperty("thumbnail_url", out var th) ? th.GetString() : null;
+                DateTimeOffset? startedAt = null;
+                if (item.TryGetProperty("started_at", out var saProp) &&
+                    saProp.ValueKind == JsonValueKind.String &&
+                    DateTimeOffset.TryParse(saProp.GetString(), out var parsedStartedAt))
+                {
+                    startedAt = parsedStartedAt.ToUniversalTime();
+                }
 
                 if (!string.IsNullOrWhiteSpace(userLogin))
                 {
-                    list.Add(new TwitchLiveStream(userId, userLogin, userName, gameName, title, viewers, language, thumb));
+                    list.Add(new TwitchLiveStream(userId, userLogin, userName, gameName, title, viewers, language, thumb, startedAt));
                 }
             }
         }
@@ -515,4 +520,3 @@ public sealed class TwitchHelixService : IDisposable
         return new TwitchStreamsPage(list, nextCursor);
     }
 }
-

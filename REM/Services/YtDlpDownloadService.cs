@@ -9,13 +9,12 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Spawns yt-dlp.exe silently for media probing, live progress parsing, cancellation cleanup, and updates.
-/// </summary>
 public sealed partial class YtDlpDownloadService
 {
     private const string LatestFfmpegZipUrl =
         "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
+    private const string LatestFfmpegChecksumsUrl =
+        "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/checksums.sha256";
     private static readonly SemaphoreSlim FfmpegDownloadGate = new(1, 1);
 
     private readonly YtDlpService _ytDlp;
@@ -146,6 +145,13 @@ public sealed partial class YtDlpDownloadService
                 };
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("REM/1.0");
 
+                var sumsText = await http.GetStringAsync(LatestFfmpegChecksumsUrl, cancellationToken).ConfigureAwait(false);
+                var expectedZipHash = ToolIntegrityHelper.ParseSha256Sums(sumsText, "ffmpeg-master-latest-win64-gpl.zip");
+                if (string.IsNullOrWhiteSpace(expectedZipHash))
+                {
+                    throw new InvalidOperationException("Failed to fetch official ffmpeg checksums.sha256 entry.");
+                }
+
                 using var resp = await http.GetAsync(
                     LatestFfmpegZipUrl,
                     HttpCompletionOption.ResponseHeadersRead,
@@ -173,7 +179,13 @@ public sealed partial class YtDlpDownloadService
                     }
                 }
 
-                onProgress?.Invoke(new DownloadProgressUpdate(99, "Extracting ffmpeg + ffprobe...", 0, "--", totalLen, "ffmpeg setup"));
+                onProgress?.Invoke(new DownloadProgressUpdate(99, "Verifying & extracting ffmpeg + ffprobe...", 0, "--", totalLen, "ffmpeg setup"));
+
+                var (zipValid, _, zipErr) = ToolIntegrityHelper.ValidateFileSha256(tempZip, expectedZipHash, minBytes: 10_000_000);
+                if (!zipValid)
+                {
+                    throw new InvalidOperationException($"Downloaded ffmpeg archive failed SHA-256 verification: {zipErr}");
+                }
 
                 await Task.Run(() =>
                 {
@@ -190,7 +202,12 @@ public sealed partial class YtDlpDownloadService
                         var destPath = Path.Combine(_ytDlp.ManagedToolsDirectory, fileName);
                         var stagePath = destPath + ".tmp";
                         entry.ExtractToFile(stagePath, overwrite: true);
-                        var (valid, sha, err) = ToolIntegrityHelper.ValidateExecutableAndHash(stagePath);
+                        var (valid, sha, err) = ToolIntegrityHelper.ValidateExecutableAndHash(
+                            stagePath,
+                            expectedSha256Hex: null,
+                            minBytes: 65_536,
+                            expectedSignerContains: null,
+                            requireVerification: false);
                         if (!valid)
                         {
                             try { File.Delete(stagePath); } catch { }
@@ -546,7 +563,6 @@ public sealed partial class YtDlpDownloadService
         out DownloadProgressUpdate update,
         ref long lastReportedBytes)
     {
-        // Format: REM_PROG|percent|speed|eta|status|downloaded_bytes|total_bytes|total_bytes_estimate
         var parts = line.Split('|');
         if (parts.Length < 8)
         {

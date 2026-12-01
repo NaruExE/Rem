@@ -1,0 +1,73 @@
+REM — Third-Party Software and Model Notices
+==============================================
+
+REM uses the following open-source libraries, machine learning models, and
+optional runtime tools. Each component retains its own license and copyright.
+
+1. Managed .NET Packages (NuGet)
+--------------------------------
+- Avalonia / Avalonia.Desktop / Avalonia.Themes.Fluent / Avalonia.Fonts.Inter /
+  Avalonia.Controls.DataGrid
+  License: MIT License
+  https://github.com/AvaloniaUI/Avalonia
+
+- CommunityToolkit.Mvvm
+  License: MIT License
+  https://github.com/CommunityToolkit/dotnet
+
+- LibVLCSharp / VideoLAN.LibVLC.Windows
+  License: LGPL-2.1-or-later
+  https://code.videolan.org/videolan/LibVLCSharp
+
+- Microsoft.Data.Sqlite
+  License: MIT License
+  https://github.com/dotnet/efcore
+
+- Microsoft.ML.OnnxRuntime
+  License: MIT License
+  https://github.com/microsoft/onnxruntime
+
+- Microsoft.Web.WebView2 (WebView2 SDK & Runtime loader)
+  License: Microsoft Software License Terms (WebView2 SDK)
+  https://learn.microsoft.com/en-us/microsoft-edge/webview2/
+
+- NAudio
+  License: MIT License
+  https://github.com/naudio/NAudio
+
+- YoutubeExplode
+  License: MIT License
+  https://github.com/Tyrrrz/YoutubeExplode
+
+- FluentIcons.Avalonia (if referenced via Avalonia ecosystem) / SkiaSharp
+  License: MIT License
+
+2. Bundled / Offline Models
+---------------------------
+- Xenova/all-MiniLM-L6-v2 (quantized ONNX sentence-transformer + vocab.txt)
+  Base model: sentence-transformers/all-MiniLM-L6-v2
+  License: Apache License 2.0
+  https://huggingface.co/Xenova/all-MiniLM-L6-v2
+
+3. Optional External Runtime Tools (Downloaded on Demand or User-Provided)
+--------------------------------------------------------------------------
+- yt-dlp
+  License: The Unlicense
+  https://github.com/yt-dlp/yt-dlp
+
+- FFmpeg (BtbN GPL static builds, ffmpeg.exe / ffprobe.exe)
+  License: GNU General Public License v3.0 (GPL-3.0)
+  https://github.com/BtbN/FFmpeg-Builds
+  Note: Users redistributing combined packages containing GPL FFmpeg builds must
+  comply with GPLv3 source/notice obligations.
+
+- aria2 (aria2c.exe)
+  License: GNU General Public License v2.0 (GPL-2.0-or-later)
+  https://github.com/aria2/aria2
+
+- cloudflared (Cloudflare Tunnel client)
+  License: Apache License 2.0
+  https://github.com/cloudflare/cloudflared
+
+- Spotify Soloist (soloist.exe)
+  Proprietary software signed by Spotify AB; subject to Spotify's terms.

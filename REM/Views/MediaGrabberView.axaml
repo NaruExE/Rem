@@ -9,7 +9,6 @@
 
     <Grid RowDefinitions="Auto,Auto,*,Auto">
 
-      <!-- Row 0: Hideable Top Module Header -->
       <Border Grid.Row="0"
               IsVisible="{Binding IsHeaderVisible}"
               Background="{DynamicResource SurfaceBrush}"
@@ -69,7 +68,6 @@
         </Grid>
       </Border>
 
-      <!-- Row 1: Top Grab Bar + Batch Paste -->
       <Border Grid.Row="1"
               Background="{DynamicResource SurfaceBrush}"
               BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -156,7 +154,6 @@
             </Button>
           </Grid>
 
-          <!-- Collapsible Batch Paste Box -->
           <Border Classes="rem-card" Padding="12" IsVisible="{Binding IsBatchPasteOpen}">
             <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Top">
               <TextBox Grid.Column="0"
@@ -184,10 +181,8 @@
         </StackPanel>
       </Border>
 
-      <!-- Row 2: Filter Tabs + Download Cards -->
       <Grid Grid.Row="2" RowDefinitions="Auto,*" Margin="20,14">
 
-        <!-- Filter Tabs + Clear Completed -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Button Classes="sidebar-tab"
@@ -231,7 +226,6 @@
                   FontSize="12" />
         </Grid>
 
-        <!-- Job Cards List -->
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="10">
             <Border Classes="rem-card" Padding="24" IsVisible="{Binding IsFilteredListEmpty}">
@@ -298,7 +292,6 @@
                                    IsVisible="{Binding HasError}" />
                       </StackPanel>
 
-                      <!-- Card Action Buttons -->
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <Button Classes="rem-soft"
                                 Command="{Binding PauseCommand}"
@@ -366,7 +359,6 @@
         </ScrollViewer>
       </Grid>
 
-      <!-- Row 3: Bottom Status Strip -->
       <Border Grid.Row="3"
               Background="{DynamicResource SurfaceBrush}"
               BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -412,7 +404,6 @@
       </Border>
     </Grid>
 
-    <!-- Settings Modal Overlay -->
     <Border Background="#99000000"
             IsVisible="{Binding IsSettingsOpen}">
       <Border Classes="rem-modal"
@@ -428,7 +419,6 @@
             </Button>
           </Grid>
 
-          <!-- Default Download Folder -->
           <StackPanel Spacing="4">
             <TextBlock Text="Default Download Folder" Classes="muted" FontSize="11" FontWeight="SemiBold" />
             <Grid ColumnDefinitions="*,Auto">
@@ -437,7 +427,6 @@
             </Grid>
           </StackPanel>
 
-          <!-- Concurrency & Connections -->
           <Grid ColumnDefinitions="*,*">
             <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,8,0">
               <TextBlock Text="Max Concurrent yt-dlp (1–8)" Classes="muted" FontSize="11" FontWeight="SemiBold" />
@@ -449,7 +438,6 @@
             </StackPanel>
           </Grid>
 
-          <!-- Binary Overrides -->
           <StackPanel Spacing="4">
             <TextBlock Text="yt-dlp.exe Path (leave blank for auto-managed)" Classes="muted" FontSize="11" FontWeight="SemiBold" />
             <TextBox Classes="rem" Watermark="Auto (%LocalAppData%\REM\Tools\yt-dlp.exe)" Text="{Binding SettingsYtDlpPath}" />
@@ -471,7 +459,6 @@
             </Grid>
           </StackPanel>
 
-          <!-- One-click yt-dlp Update -->
           <Border Classes="rem-card" Padding="10">
             <StackPanel Spacing="6">
               <Grid ColumnDefinitions="*,Auto">

@@ -1206,6 +1206,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IDisposable
         MiniPlayer.SetWindowActive(isVisibleAndNotMinimized);
         if (!isVisibleAndNotMinimized)
         {
+            // dump wallpaper bitmap + timers when minimized to tray instead of holding a 4K image hostage
             _ramTimer.Stop();
             var prevWp = WallpaperBitmap;
             WallpaperBitmap = null;

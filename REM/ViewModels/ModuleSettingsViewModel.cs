@@ -193,6 +193,12 @@ public sealed partial class ModuleSettingsViewModel : ObservableObject, IDisposa
             ShowThumbnails = ReadBool(DatabaseService.KeyAudioShowThumbnails, false);
             ShowYouTubeThumbnails = ReadBool(DatabaseService.KeyAudioShowYouTubeThumbnails, true);
             UseYtDlpFallback = ReadBool(DatabaseService.KeyAudioYtDlpFallback, true);
+            PreResolveNextTrack = ReadBool(DatabaseService.KeyMediaPreResolveNext, true);
+            ResumePlaybackPosition = ReadBool(DatabaseService.KeyMediaResumeEnabled, true);
+            LoadYouTubeChapters = ReadBool(DatabaseService.KeyMediaChaptersEnabled, true);
+            GlobalMediaKeysEnabled = ReadBool(DatabaseService.KeyMediaGlobalKeysEnabled, true);
+            AutoLoadSubtitles = ReadBool(DatabaseService.KeyWatchSubtitlesEnabled, false);
+            SponsorBlockEnabled = ReadBool(DatabaseService.KeyWatchSponsorBlockEnabled, false);
             TwitchClientId = _database.GetSetting(DatabaseService.KeyTwitchClientId) ?? string.Empty;
             TwitchClientSecret = _database.GetSetting(DatabaseService.KeyTwitchClientSecret) ?? string.Empty;
 
@@ -321,6 +327,24 @@ public sealed partial class ModuleSettingsViewModel : ObservableObject, IDisposa
 
     [ObservableProperty]
     private bool _useYtDlpFallback = true;
+
+    [ObservableProperty]
+    private bool _preResolveNextTrack = true;
+
+    [ObservableProperty]
+    private bool _resumePlaybackPosition = true;
+
+    [ObservableProperty]
+    private bool _loadYouTubeChapters = true;
+
+    [ObservableProperty]
+    private bool _globalMediaKeysEnabled = true;
+
+    [ObservableProperty]
+    private bool _autoLoadSubtitles;
+
+    [ObservableProperty]
+    private bool _sponsorBlockEnabled;
 
     [ObservableProperty]
     private string _ytDlpStatusText = string.Empty;
@@ -525,6 +549,36 @@ public sealed partial class ModuleSettingsViewModel : ObservableObject, IDisposa
 
         _database.SaveSetting(DatabaseService.KeyAudioYtDlpFallback, value.ToString());
         _actionLog.Log("Settings", $"YouTube 403 yt-dlp fallback set to {value}.");
+    }
+
+    partial void OnPreResolveNextTrackChanged(bool value) =>
+        SaveMediaToggle(DatabaseService.KeyMediaPreResolveNext, value, "Pre-resolve next queue track");
+
+    partial void OnResumePlaybackPositionChanged(bool value) =>
+        SaveMediaToggle(DatabaseService.KeyMediaResumeEnabled, value, "Playback position resume");
+
+    partial void OnLoadYouTubeChaptersChanged(bool value) =>
+        SaveMediaToggle(DatabaseService.KeyMediaChaptersEnabled, value, "YouTube chapters");
+
+    partial void OnGlobalMediaKeysEnabledChanged(bool value) =>
+        SaveMediaToggle(DatabaseService.KeyMediaGlobalKeysEnabled, value, "Global media keys");
+
+    partial void OnAutoLoadSubtitlesChanged(bool value) =>
+        SaveMediaToggle(DatabaseService.KeyWatchSubtitlesEnabled, value, "Watch subtitles auto-load");
+
+    partial void OnSponsorBlockEnabledChanged(bool value) =>
+        SaveMediaToggle(DatabaseService.KeyWatchSponsorBlockEnabled, value, "SponsorBlock auto-skip");
+
+    private void SaveMediaToggle(string key, bool value, string label)
+    {
+        if (_suppressSave)
+        {
+            return;
+        }
+
+        _database.SaveSetting(key, value.ToString());
+        _actionLog.Log("Settings", $"{label} set to {value}.");
+        _onSettingsApplied(ModuleId);
     }
 
     partial void OnSelectedBrowserOptionChanged(BrowserCookieOption? value)

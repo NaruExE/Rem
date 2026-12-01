@@ -6,10 +6,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Lazy-loaded offline ONNX semantic embedding scorer using quantized all-MiniLM-L6-v2 (~23 MB on disk).
-/// Maintains 0 MB RAM when idle by disabling CPU memory arenas and unloading immediately after generation or idle timeout.
-/// </summary>
 public sealed class SpotifyMoodOnnxService : IDisposable
 {
     public const string ModelDownloadUrl = "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/onnx/model_quantized.onnx";
@@ -171,13 +167,11 @@ public sealed class SpotifyMoodOnnxService : IDisposable
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(6) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("REM/1.1");
 
-            // 1. Download vocab.txt (~232 KB)
             await DownloadFileAtomicAsync(
                 http, VocabDownloadUrl, vocabTmp, VocabPath, MinVocabBytes,
                 reportedProgress: null, ct).ConfigureAwait(false);
             progress?.Report(0.02);
 
-            // 2. Download quantized ONNX (~23 MB)
             await DownloadFileAtomicAsync(
                 http, ModelDownloadUrl, modelTmp, ModelPath, MinModelBytes,
                 p => progress?.Report(0.02 + p * 0.98), ct).ConfigureAwait(false);
@@ -345,6 +339,7 @@ public sealed class SpotifyMoodOnnxService : IDisposable
 
         var options = new SessionOptions
         {
+            // EnableCpuMemArena = true hoards tens of MB forever even after freeing tensors, keep this off
             EnableCpuMemArena = false,
             EnableMemoryPattern = true,
             IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4),

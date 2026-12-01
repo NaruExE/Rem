@@ -171,9 +171,51 @@ Write-Host "Current REM    : v$localVersion"
 Write-Host "User data safe : $UserDataDir (untouched)"
 Write-Host ''
 
-# 2. Fetch latest release info from GitHub
+# 2. Fetch latest release info from GitHub (strict host allowlist + validated redirects)
+function Test-AllowedUpdateUrl {
+    param([string]$Url)
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
+    $parsed = $null
+    if (-not [System.Uri]::TryCreate($Url.Trim(), [System.UriKind]::Absolute, [ref]$parsed)) { return $false }
+    if ($parsed.Scheme -ne [System.Uri]::UriSchemeHttps -or -not $parsed.IsDefaultPort -or -not [string]::IsNullOrEmpty($parsed.UserInfo)) {
+        return $false
+    }
+    $allowed = @('github.com', 'api.github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'raw.githubusercontent.com')
+    return ($allowed -contains $parsed.DnsSafeHost.ToLowerInvariant())
+}
+
+function Invoke-GitHubSend {
+    param(
+        [System.Net.Http.HttpClient]$Client,
+        [System.Net.Http.HttpRequestMessage]$InitialRequest,
+        [System.Net.Http.HttpCompletionOption]$Completion = [System.Net.Http.HttpCompletionOption]::ResponseContentRead
+    )
+    $curReq = $InitialRequest
+    for ($hop = 0; $hop -le 5; $hop++) {
+        if (-not $curReq.RequestUri -or -not (Test-AllowedUpdateUrl $curReq.RequestUri.AbsoluteUri)) {
+            throw "Blocked disallowed update host: $($curReq.RequestUri)"
+        }
+        $resp = $Client.SendAsync($curReq, $Completion).GetAwaiter().GetResult()
+        $code = [int]$resp.StatusCode
+        if (($code -eq 301 -or $code -eq 302 -or $code -eq 303 -or $code -eq 307 -or $code -eq 308) -and $resp.Headers.Location) {
+            $loc = $resp.Headers.Location
+            $nextUri = if ($loc.IsAbsoluteUri) { $loc } else { New-Object System.Uri($curReq.RequestUri, $loc) }
+            $resp.Dispose()
+            if (-not (Test-AllowedUpdateUrl $nextUri.AbsoluteUri)) {
+                throw "Blocked disallowed redirect host: $($nextUri.Host)"
+            }
+            $nextReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $nextUri)
+            if ($InitialRequest.Headers.Range) { $nextReq.Headers.Range = $InitialRequest.Headers.Range }
+            $curReq = $nextReq
+            continue
+        }
+        return $resp
+    }
+    throw 'Too many HTTP redirects while contacting GitHub.'
+}
+
 $handler = New-Object System.Net.Http.HttpClientHandler
-$handler.AllowAutoRedirect = $true
+$handler.AllowAutoRedirect = $false
 $http = New-Object System.Net.Http.HttpClient($handler)
 $http.Timeout = [TimeSpan]::FromMinutes(15)
 $http.DefaultRequestHeaders.UserAgent.ParseAdd('REM-SafeUpdater/1.0')
@@ -181,7 +223,8 @@ $http.DefaultRequestHeaders.Accept.ParseAdd('application/vnd.github+json')
 
 try {
     Write-Host 'Checking GitHub releases...' -ForegroundColor Gray
-    $relResp = $http.GetAsync($LatestApi).GetAwaiter().GetResult()
+    $apiReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $LatestApi)
+    $relResp = Invoke-GitHubSend -Client $http -InitialRequest $apiReq
     if (-not $relResp.IsSuccessStatusCode) {
         $statusCode = [int]$relResp.StatusCode
         if ($statusCode -eq 403 -or $statusCode -eq 429) {
@@ -199,16 +242,47 @@ try {
     if (-not $zipAsset) {
         $zipAsset = $release.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
     }
-    if (-not $zipAsset) {
-        throw "Release $tagName does not contain REM-win-x64.zip."
+    if (-not $zipAsset -or -not (Test-AllowedUpdateUrl ([string]$zipAsset.browser_download_url))) {
+        throw "Release $tagName does not contain a valid GitHub REM-win-x64.zip asset."
     }
 
     $manifestAsset = $release.assets | Where-Object { $_.name -eq 'update-manifest.json' } | Select-Object -First 1
     $manifest = $null
-    if ($manifestAsset) {
+    if ($manifestAsset -and (Test-AllowedUpdateUrl ([string]$manifestAsset.browser_download_url))) {
         Write-Host "Downloading update manifest for $tagName..." -ForegroundColor Gray
-        $manText = $http.GetStringAsync([string]$manifestAsset.browser_download_url).GetAwaiter().GetResult()
-        $manifest = $manText | ConvertFrom-Json
+        $manReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, [string]$manifestAsset.browser_download_url)
+        $manResp = Invoke-GitHubSend -Client $http -InitialRequest $manReq
+        try {
+            $manResp.EnsureSuccessStatusCode() | Out-Null
+            $manText = $manResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            $manifest = $manText | ConvertFrom-Json
+        }
+        finally {
+            $manResp.Dispose()
+        }
+    }
+
+    $expectedZipHash = if ($manifest -and $manifest.zipSha256) { ([string]$manifest.zipSha256).Trim() } else { '' }
+    if (-not $expectedZipHash) {
+        $sumsAsset = $release.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1
+        if ($sumsAsset -and (Test-AllowedUpdateUrl ([string]$sumsAsset.browser_download_url))) {
+            $sumsReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, [string]$sumsAsset.browser_download_url)
+            $sumsResp = Invoke-GitHubSend -Client $http -InitialRequest $sumsReq
+            try {
+                if ($sumsResp.IsSuccessStatusCode) {
+                    $sumsText = $sumsResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                    foreach ($line in ($sumsText -split "(`r`n|`n|`r)")) {
+                        if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?REM-win-x64\.zip\s*$') {
+                            $expectedZipHash = $Matches[1].ToLowerInvariant()
+                            break
+                        }
+                    }
+                }
+            }
+            finally {
+                $sumsResp.Dispose()
+            }
+        }
     }
 
     Write-Host "Latest release : $tagName"
@@ -336,13 +410,13 @@ try {
         try {
             $probeReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $zipUrl)
             $probeReq.Headers.Range = New-Object System.Net.Http.Headers.RangeHeaderValue(0, 0)
-            $probeResp = $http.SendAsync($probeReq, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+            $probeResp = Invoke-GitHubSend -Client $http -InitialRequest $probeReq -Completion ([System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
             $probeCode = [int]$probeResp.StatusCode
             $effectiveUri = $probeResp.RequestMessage.RequestUri
             $probeResp.Dispose()
 
-            if ($probeCode -ne 206) {
-                throw "Server returned HTTP $probeCode instead of 206 Partial Content."
+            if ($probeCode -ne 206 -or -not $effectiveUri -or -not (Test-AllowedUpdateUrl $effectiveUri.AbsoluteUri)) {
+                throw "Server returned HTTP $probeCode or disallowed URI instead of 206 Partial Content."
             }
 
             Write-Host 'Downloading changed files via HTTP Range delta...' -ForegroundColor Cyan
@@ -363,7 +437,7 @@ try {
                     $rangeEnd = [int64]$entry.dataOffset + [int64]$entry.compressedSize - 1
                     $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $effectiveUri)
                     $req.Headers.Range = New-Object System.Net.Http.Headers.RangeHeaderValue([int64]$entry.dataOffset, $rangeEnd)
-                    $resp = $http.SendAsync($req, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+                    $resp = Invoke-GitHubSend -Client $http -InitialRequest $req -Completion ([System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
                     try {
                         if ([int]$resp.StatusCode -ne 206) {
                             throw "Range fetch for $rel returned HTTP $([int]$resp.StatusCode)."
@@ -412,11 +486,15 @@ try {
     }
 
     if (-not $usedRangeDelta) {
+        if (-not $expectedZipHash) {
+            throw 'Release is missing mandatory REM-win-x64.zip SHA-256 verification hash!'
+        }
         $tempZip = Join-Path $UpdateRoot 'REM-win-x64.download.zip'
         [System.IO.Directory]::CreateDirectory($UpdateRoot) | Out-Null
         Write-Host ("Downloading full archive ({0})..." -f (Format-Bytes ([int64]$zipAsset.size))) -ForegroundColor Cyan
 
-        $zipResp = $http.GetAsync($zipUrl, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        $zipReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $zipUrl)
+        $zipResp = Invoke-GitHubSend -Client $http -InitialRequest $zipReq -Completion ([System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
         try {
             $zipResp.EnsureSuccessStatusCode() | Out-Null
             $inStream = $zipResp.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
@@ -450,11 +528,9 @@ try {
         }
 
         try {
-            if ($manifest -and $manifest.zipSha256) {
-                $actualZipHash = Get-Sha256Lower -FilePath $tempZip
-                if (-not [string]::Equals($actualZipHash, [string]$manifest.zipSha256, [System.StringComparison]::OrdinalIgnoreCase)) {
-                    throw 'Downloaded ZIP SHA-256 verification failed!'
-                }
+            $actualZipHash = Get-Sha256Lower -FilePath $tempZip
+            if (-not [string]::Equals($actualZipHash, $expectedZipHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw 'Downloaded ZIP SHA-256 verification failed!'
             }
 
             $wantedMap = @{}

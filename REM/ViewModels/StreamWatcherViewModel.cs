@@ -77,8 +77,12 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         VideoPlayerService engine,
         TwitchChatService chatService,
         TwitchEmoteCacheService emoteCache,
+        SponsorBlockService sponsorBlock,
+        MediaQueueController queue,
         IDownloadDispatcher downloadDispatcher,
-        Action onOpenSettings)
+        Action onOpenSettings,
+        Action<MediaHandoffPayload>? onSwitchToAudio = null,
+        Action<string>? onSendToWatchParty = null)
     {
         _module = module;
         _profileId = profileId;
@@ -112,7 +116,8 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
             new("720", "720p"),
             new("480", "480p"),
             new("360", "360p"),
-            new("240", "240p")
+            new("240", "240p"),
+            new("audio_only", "Audio Only")
         ];
 
         _suppressRamToggles = true;
@@ -137,6 +142,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         _chatService.SystemNoticeReceived += OnChatSystemNoticeReceived;
         _chatService.ConnectionStateChanged += OnChatConnectionStateChanged;
 
+        InitializeWatchFeatures(sponsorBlock, queue, onSwitchToAudio, onSendToWatchParty);
         RefreshModuleHeaderStatus();
         RefreshHiddenYouTubeCount();
         SyncFromSnapshot(_engine.GetSnapshot());
@@ -209,6 +215,12 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowBrowseMiniPlayer))]
     [NotifyPropertyChangedFor(nameof(ShowChatSidebar))]
+    [NotifyPropertyChangedFor(nameof(ShowWatchSidebar))]
+    [NotifyPropertyChangedFor(nameof(IsShowingChatInSidebar))]
+    [NotifyPropertyChangedFor(nameof(IsShowingQueueInSidebar))]
+    [NotifyPropertyChangedFor(nameof(ShowVideoSurface))]
+    [NotifyPropertyChangedFor(nameof(ShowWatchLoadingScreen))]
+    [NotifyPropertyChangedFor(nameof(ShowAudioOnlyStage))]
     [NotifyPropertyChangedFor(nameof(ShowTopBrowseOrWatchBar))]
     [NotifyPropertyChangedFor(nameof(ShowWatchBottomBar))]
     private bool _isWatchMode;
@@ -377,7 +389,6 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
 
     public bool CanClearYouTubeHistory => IsHistoryTabSelected && YouTubeFeedItems.Count > 0;
 
-    // RAM-saving feature toggles
     [ObservableProperty]
     private bool _showThumbnails = true;
 
@@ -409,6 +420,9 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowChatSidebar))]
+    [NotifyPropertyChangedFor(nameof(ShowWatchSidebar))]
+    [NotifyPropertyChangedFor(nameof(IsShowingChatInSidebar))]
+    [NotifyPropertyChangedFor(nameof(IsShowingQueueInSidebar))]
     [NotifyPropertyChangedFor(nameof(ChatToggleLabel))]
     private bool _isChatEnabled = true;
 
@@ -480,9 +494,11 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         }
     }
 
-    // Player properties
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowChatSidebar))]
+    [NotifyPropertyChangedFor(nameof(ShowWatchSidebar))]
+    [NotifyPropertyChangedFor(nameof(IsShowingChatInSidebar))]
+    [NotifyPropertyChangedFor(nameof(IsShowingQueueInSidebar))]
     private bool _isCurrentSourceTwitch;
 
     [ObservableProperty]
@@ -603,7 +619,6 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
 
     public bool IsCustomAspectRatio => !string.Equals(AspectRatioLabel, "Default", StringComparison.Ordinal);
 
-    // Chat state
     [ObservableProperty]
     private string _chatStatusText = "Chat idle";
 
@@ -752,8 +767,24 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
     private YouTubeSearchResultViewModel CreateYouTubeCard(
         YouTubeSearchItem item,
         HashSet<string> savedIds,
-        bool isHistoryTab = false) =>
-        new(
+        bool isHistoryTab = false,
+        Dictionary<string, (double PositionSeconds, double DurationSeconds)>? progressMap = null)
+    {
+        double ratio = 0;
+        if (progressMap is not null &&
+            progressMap.TryGetValue(item.VideoId, out var prog) &&
+            prog.PositionSeconds > 3)
+        {
+            var dur = prog.DurationSeconds > 0
+                ? prog.DurationSeconds
+                : (item.Duration?.TotalSeconds ?? 0);
+            if (dur > 0)
+            {
+                ratio = Math.Clamp(prog.PositionSeconds / dur, 0, 1);
+            }
+        }
+
+        return new YouTubeSearchResultViewModel(
             item,
             PlayYouTubeSearchItemAsync,
             PromptAndDownloadYouTubeItemAsync,
@@ -764,7 +795,12 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
             onCopyLink: CopyYouTubeCardLinkAsync,
             onHideVideo: HideYouTubeVideoAsync,
             onHideChannel: HideYouTubeChannelAsync,
-            onOpenChannel: OpenChannelFromVideoAsync);
+            onOpenChannel: OpenChannelFromVideoAsync,
+            onPlayNext: EnqueueYouTubePlayNext,
+            onAddToQueue: EnqueueYouTubeLast,
+            onAddToPlaylist: OpenAddToPlaylistPicker,
+            watchProgressRatio: ratio);
+    }
 
     private void RefreshHiddenYouTubeCount() =>
         HiddenYouTubeCount = _database.GetHiddenYouTubeItemCount(_profileId);
@@ -953,6 +989,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -984,6 +1021,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -1554,8 +1592,11 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
                     BackToBrowse();
                 }
 
-                ActivityNotice = "Loading YouTube playlist...";
-                var playlistItems = await _youtube.FetchPlaylistVideosAsync(normalized, 30, plCt);
+                ActivityNotice = "Importing YouTube playlist videos...";
+                var plRes = await _ytDlp.FetchYouTubePlaylistAsync(normalized, 150, ResolveConfiguredCookieArg(out _), plCt);
+                var playlistItems = plRes.Success && plRes.Items.Count > 0
+                    ? plRes.Items
+                    : await _youtube.FetchPlaylistVideosAsync(normalized, 60, plCt);
                 var filtered = FilterHiddenYouTubeItems(playlistItems);
                 ClearYouTubeSearchCards(disposePager: true);
                 var savedIds = _database.GetSavedYouTubeVideoIds(_profileId);
@@ -1564,7 +1605,10 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
                     SearchResults.Add(CreateYouTubeCard(hit, savedIds));
                 }
 
-                LastSearchQuery = "YouTube Playlist";
+                LoadedExternalPlaylistTitle = string.IsNullOrWhiteSpace(plRes.PlaylistTitle) ? "YouTube Playlist" : plRes.PlaylistTitle!;
+                LoadedExternalPlaylistUrl = normalized;
+                HasLoadedExternalPlaylist = SearchResults.Count > 0;
+                LastSearchQuery = LoadedExternalPlaylistTitle;
                 SearchFilterMode = "Videos";
                 HasSearchResults = SearchResults.Count > 0;
                 CanShowMoreYouTubeSearch = false;
@@ -1608,6 +1652,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
             if (YouTubeAudioService.IsTwitchUrl(normalized))
             {
                 var login = ExtractTwitchLoginFromUrl(normalized);
+                _queue.SetSingleAndPlay(QueuedMediaItem.FromDirectUrl(normalized, $"{login} (Twitch Live)", $"twitch.tv/{login}", isLive: true, sourceType: "Twitch"));
                 await StartWatchingStreamAsync(
                     url: normalized,
                     title: $"{login} (Twitch Live)",
@@ -1618,13 +1663,21 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
             }
             else
             {
+                var vid = YouTubeAudioService.TryExtractYouTubeVideoId(normalized);
+                var item = vid is not null
+                    ? new YouTubeSearchItem(vid, vid, "YouTube", null, normalized)
+                    : null;
+                _queue.SetSingleAndPlay(item is not null
+                    ? QueuedMediaItem.FromYouTube(item)
+                    : QueuedMediaItem.FromDirectUrl(normalized, uri.Host, uri.Host, isLive: false, sourceType: "Stream"));
                 await StartWatchingStreamAsync(
                     url: normalized,
                     title: null,
                     channelLabel: uri.Host,
                     isTwitch: false,
                     twitchLogin: null,
-                    twitchUserId: null);
+                    twitchUserId: null,
+                    ytItem: item);
             }
 
             return;
@@ -1711,6 +1764,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -1766,6 +1820,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -2024,7 +2079,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
                 {
                     if (existingUsers.Add(stream.UserId))
                     {
-                        var card = new TwitchStreamCardViewModel(stream, PlayTwitchStreamCardAsync);
+                        var card = new TwitchStreamCardViewModel(stream, PlayTwitchStreamCardAsync, EnqueueTwitchPlayNext, EnqueueTwitchLast);
                         LiveStreams.Add(card);
                         addedCards.Add(card);
                     }
@@ -2056,7 +2111,6 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         }
     }
 
-    // Player commands
     [RelayCommand]
     private Task TogglePlayPauseAsync() => _engine.TogglePauseAsync();
 
@@ -2200,6 +2254,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
 
         _disposed = true;
 
+        DisposeWatchFeatures();
         _module.StateChanged -= OnModuleStateChanged;
         _module.StatusSummaryChanged -= OnModuleStatusSummaryChanged;
         _engine.PlaybackStateChanged -= OnEnginePlaybackStateChanged;
@@ -2329,8 +2384,10 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         }
     }
 
-    private Task PlayYouTubeSearchItemAsync(YouTubeSearchItem item) =>
-        StartWatchingStreamAsync(
+    private Task PlayYouTubeSearchItemAsync(YouTubeSearchItem item)
+    {
+        _queue.SetSingleAndPlay(QueuedMediaItem.FromYouTube(item));
+        return StartWatchingStreamAsync(
             url: item.Url,
             title: item.Title,
             channelLabel: item.Channel,
@@ -2338,15 +2395,20 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
             twitchLogin: null,
             twitchUserId: null,
             ytItem: item);
+    }
 
-    private Task PlayTwitchStreamCardAsync(TwitchLiveStream stream) =>
-        StartWatchingStreamAsync(
+    private Task PlayTwitchStreamCardAsync(TwitchLiveStream stream)
+    {
+        _queue.SetSingleAndPlay(QueuedMediaItem.FromTwitch(stream));
+        return StartWatchingStreamAsync(
             url: stream.StreamPageUrl,
             title: string.IsNullOrWhiteSpace(stream.Title) ? stream.UserName : stream.Title,
             channelLabel: string.IsNullOrWhiteSpace(stream.GameName) ? stream.UserName : $"{stream.UserName} · {stream.GameName}",
             isTwitch: true,
             twitchLogin: stream.UserLogin,
-            twitchUserId: stream.UserId);
+            twitchUserId: stream.UserId,
+            twitchStartedAtUtc: stream.StartedAtUtc);
+    }
 
     private async Task StartWatchingStreamAsync(
         string url,
@@ -2355,7 +2417,9 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         bool isTwitch,
         string? twitchLogin,
         string? twitchUserId,
-        YouTubeSearchItem? ytItem = null)
+        YouTubeSearchItem? ytItem = null,
+        long? overrideStartPositionMs = null,
+        DateTimeOffset? twitchStartedAtUtc = null)
     {
         if (_disposed)
         {
@@ -2365,9 +2429,16 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         var ct = ResetWorkToken();
         IsWatchMode = true;
         IsCurrentSourceTwitch = isTwitch;
+        CurrentTitle = string.IsNullOrWhiteSpace(title) ? url : title;
         CurrentChannelSubtitle = channelLabel;
         _activeTwitchChannelLogin = isTwitch ? twitchLogin : null;
         _activeTwitchBroadcasterId = isTwitch ? twitchUserId : null;
+
+        PrepareWatchLoadingStage(
+            isTwitch,
+            isTwitch ? $"Resolving Twitch stream ({twitchLogin ?? "live"})..." : $"Resolving video stream...",
+            ytItem?.EffectiveThumbnailUrl,
+            twitchStartedAtUtc);
 
         if (!isTwitch)
         {
@@ -2379,28 +2450,46 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         }
 
         IsBusy = true;
-        StatusBannerText = isTwitch
-            ? $"Loading {twitchLogin ?? "Twitch stream"}..."
-            : "Resolving video stream...";
+        StatusBannerText = LoadingStageText;
 
         try
         {
+            var effectiveStartMs = overrideStartPositionMs ?? 0;
+            var videoId = ytItem?.VideoId;
+            if (!isTwitch && string.IsNullOrWhiteSpace(videoId) && YouTubeAudioService.IsYouTubeUrl(url))
+            {
+                videoId = YouTubeAudioService.TryExtractYouTubeVideoId(url);
+            }
+
+            if (!isTwitch &&
+                !overrideStartPositionMs.HasValue &&
+                !string.IsNullOrWhiteSpace(videoId) &&
+                ReadBoolSetting(DatabaseService.KeyMediaResumeEnabled, defaultValue: true))
+            {
+                var positions = _database.GetYouTubeWatchPositions(_profileId);
+                if (positions.TryGetValue(videoId, out var saved))
+                {
+                    var totalDur = saved.DurationSeconds > 0 ? saved.DurationSeconds : (ytItem?.Duration?.TotalSeconds ?? 0);
+                    if (totalDur >= 120 && saved.PositionSeconds >= 15 && saved.PositionSeconds < totalDur - 15)
+                    {
+                        effectiveStartMs = (long)Math.Round(saved.PositionSeconds * 1000.0);
+                        ResumeBannerText = $"Resumed at {FormatSecondsShort(saved.PositionSeconds)}";
+                    }
+                }
+            }
+
             await WaitForSurfaceAttachedAsync();
+            LoadingStageText = "Starting hardware playback in LibVLC...";
             var resolved = await _engine.PlaySourceAsync(
                 input: url,
                 referer: null,
                 titleOverride: title,
-                startPositionMs: 0,
+                startPositionMs: effectiveStartMs,
                 playlistItemId: null,
                 cancellationToken: ct);
             if (!isTwitch && (ytItem is not null || YouTubeAudioService.IsYouTubeUrl(url)))
             {
-                var vid = ytItem?.VideoId;
-                if (string.IsNullOrWhiteSpace(vid))
-                {
-                    vid = YouTubeAudioService.TryExtractYouTubeVideoId(url) ?? url;
-                }
-
+                var vid = videoId ?? url;
                 var finalTitle = string.IsNullOrWhiteSpace(resolved.Title) ? (ytItem?.Title ?? vid) : resolved.Title;
                 var finalChan = string.IsNullOrWhiteSpace(ytItem?.Channel)
                     ? (string.IsNullOrWhiteSpace(channelLabel) ? "YouTube" : channelLabel)
@@ -2413,21 +2502,28 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
                 SetCurrentYouTubeState(null, url);
             }
 
+            CompleteWatchLoadingStage(resolved.Title);
+            if (!isTwitch && YouTubeAudioService.IsYouTubeUrl(url))
+            {
+                _ = LoadVideoChaptersSubtitlesAndSponsorAsync(url, videoId);
+            }
+
             ShowTransientBanner($"Watching: {resolved.Title}");
         }
         catch (OperationCanceledException)
         {
-            StatusBannerText = string.Empty;
+            CancelWatchLoadingStage(string.Empty);
         }
         catch (Exception ex)
         {
-            StatusBannerText = $"Play failed: {ex.Message}";
+            CancelWatchLoadingStage($"Play failed: {ex.Message}");
             _actionLog.Log("Warning", $"Stream Watcher playback error: {ex.Message}");
         }
         finally
         {
             if (!_disposed)
             {
+                IsResolvingMedia = false;
                 IsBusy = false;
             }
         }
@@ -2713,7 +2809,6 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
             return segments;
         }
 
-        // Convert Unicode scalar indices (IRCv3 emotes tag) to UTF-16 char indices safely.
         var scalarToChar = BuildScalarToUtf16Map(text);
         var scalarLen = scalarToChar.Length - 1;
         var lastCharIdx = 0;
@@ -2917,6 +3012,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -2985,6 +3081,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         YouTubeTabs.Add(new YouTubeFeedTabViewModel("For You", YouTubeFeedTabKind.AccountFyp, LoadYouTubeTabAsync));
         YouTubeTabs.Add(new YouTubeFeedTabViewModel("Subscriptions", YouTubeFeedTabKind.AccountSubscriptions, LoadYouTubeTabAsync));
         YouTubeTabs.Add(new YouTubeFeedTabViewModel("Saved", YouTubeFeedTabKind.Saved, LoadYouTubeTabAsync));
+        YouTubeTabs.Add(new YouTubeFeedTabViewModel("Playlists", YouTubeFeedTabKind.Playlists, LoadYouTubeTabAsync));
         YouTubeTabs.Add(new YouTubeFeedTabViewModel("History", YouTubeFeedTabKind.History, LoadYouTubeTabAsync));
         foreach (var topic in savedTopics)
         {
@@ -3015,16 +3112,28 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         }
 
         IsHistoryTabSelected = tab.Kind == YouTubeFeedTabKind.History;
+        IsSavedTabSelected = tab.Kind == YouTubeFeedTabKind.Saved;
+        IsPlaylistsTabSelected = tab.Kind == YouTubeFeedTabKind.Playlists;
+        OpenedPlaylist = null;
         ClearSearchResults();
         YouTubeFeedError = string.Empty;
         ShowYouTubeBrowserPrompt = false;
         YouTubeBrowserPromptDetail = string.Empty;
         CanShowMoreYouTube = false;
 
+        if (tab.Kind == YouTubeFeedTabKind.Playlists)
+        {
+            ClearYouTubeFeedCards();
+            await LoadPlaylistsTabAsync();
+            return;
+        }
+
         var defaultCount = tab.Kind == YouTubeFeedTabKind.Topic ? DefaultYouTubeTopicCount : DefaultYouTubeFypCount;
         _youTubeLoadedLimit = defaultCount;
 
         var ct = ResetWorkToken();
+        ClearYouTubeFeedCards();
+        IsFeedLoading = true;
         IsBusy = true;
         try
         {
@@ -3093,10 +3202,13 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
 
             ClearYouTubeFeedCards();
             var savedIds = _database.GetSavedYouTubeVideoIds(_profileId);
+            var progressMap = ReadBoolSetting(DatabaseService.KeyMediaResumeEnabled, defaultValue: true)
+                ? _database.GetYouTubeWatchPositions(_profileId)
+                : null;
             var isHistory = tab.Kind == YouTubeFeedTabKind.History;
             foreach (var item in items)
             {
-                YouTubeFeedItems.Add(CreateYouTubeCard(item, savedIds, isHistory));
+                YouTubeFeedItems.Add(CreateYouTubeCard(item, savedIds, isHistory, progressMap));
             }
 
             _youtubeFeedLoaded = true;
@@ -3132,6 +3244,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -3234,7 +3347,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
             ClearLiveStreamCards();
             foreach (var s in page.Streams)
             {
-                LiveStreams.Add(new TwitchStreamCardViewModel(s, PlayTwitchStreamCardAsync));
+                LiveStreams.Add(new TwitchStreamCardViewModel(s, PlayTwitchStreamCardAsync, EnqueueTwitchPlayNext, EnqueueTwitchLast));
             }
 
             _twitchFeedLoaded = true;
@@ -3266,6 +3379,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         {
             if (!_disposed)
             {
+                IsFeedLoading = false;
                 IsBusy = false;
             }
         }
@@ -3355,6 +3469,9 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         ActiveChannelTitle = string.Empty;
         SearchFilterMode = "All";
         HasSearchResults = false;
+        HasLoadedExternalPlaylist = false;
+        LoadedExternalPlaylistTitle = string.Empty;
+        LoadedExternalPlaylistUrl = string.Empty;
         CanShowMoreYouTubeSearch = false;
         OnPropertyChanged(nameof(ShowVideoSearchResults));
         OnPropertyChanged(nameof(ShowChannelSearchResults));
@@ -3558,6 +3675,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
                 if (!_disposed)
                 {
                     SyncFromSnapshot(snap);
+                    HandleWatchStateChangedFeatures(snap);
                 }
             });
         }
@@ -3575,6 +3693,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
             if (_disposed || _isScrubbing) return;
             SeekPositionSeconds = Math.Clamp(posMs / 1000.0, 0, SeekMaxSeconds);
             PositionDisplay = VideoPlayerViewModel.FormatDuration(posMs);
+            HandleWatchPositionChangedFeatures(posMs);
         });
     }
 
@@ -3604,6 +3723,7 @@ public sealed partial class StreamWatcherViewModel : ObservableObject, IDisposab
         Dispatcher.UIThread.Post(() =>
         {
             if (_disposed) return;
+            HandleWatchBufferingChangedFeatures(percent);
             if (percent < 99.5f && !IsBusy)
             {
                 StatusBannerText = $"Buffering {percent:0}%";

@@ -7,7 +7,6 @@
 
   <Grid>
     <Grid RowDefinitions="Auto,*" Margin="36,28,36,36">
-      <!-- Top Bar -->
       <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,28">
         <Border Width="38" Height="38"
                 CornerRadius="{DynamicResource ControlCornerRadius}"
@@ -51,7 +50,6 @@
         </Button>
       </Grid>
 
-      <!-- Profiles Grid -->
       <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="18" VerticalAlignment="Center">
           <Border Classes="rem-card"
@@ -90,7 +88,6 @@
                             Height="188"
                             Padding="18">
                       <Grid>
-                        <!-- Subtle Lock Badge when PIN-protected -->
                         <Border IsVisible="{Binding HasPassword}"
                                 CornerRadius="{DynamicResource TabCornerRadius}"
                                 Background="{DynamicResource SurfaceAltBrush}"
@@ -141,7 +138,6 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- Add a Profile Card -->
             <Button Command="{Binding OpenAddProfileCommand}"
                     Background="Transparent"
                     BorderThickness="0"
@@ -181,7 +177,6 @@
       </ScrollViewer>
     </Grid>
 
-    <!-- Add Profile Modal -->
     <Border IsVisible="{Binding IsAddProfileOpen}"
             Classes="modal-overlay"
             Padding="24">
@@ -191,7 +186,6 @@
               HorizontalAlignment="Center"
               VerticalAlignment="Center">
         <Grid RowDefinitions="Auto,Auto,Auto">
-          <!-- Top Header + PFP Picker with Rem leaning on right above Profile Name -->
           <StackPanel Grid.Row="0" Spacing="14" ZIndex="0">
             <TextBlock Text="New Profile"
                        FontSize="19"
@@ -244,7 +238,6 @@
             </Grid>
           </StackPanel>
 
-          <!-- Inputs (ZIndex 1 so Rem emerges behind the top border of the section) -->
           <Border Grid.Row="1"
                   ZIndex="1"
                   Background="{DynamicResource SurfaceBrush}"
@@ -300,7 +293,6 @@
       </Border>
     </Border>
 
-    <!-- Unlock Profile Modal -->
     <Border IsVisible="{Binding IsUnlockOpen}"
             Classes="modal-overlay"
             Padding="24">

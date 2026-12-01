@@ -7,10 +7,6 @@ using REM.Views;
 
 namespace REM.Modules;
 
-/// <summary>
-/// Watch-Party Sync module enabling CGNAT-friendly Cloudflare Tunnel or Direct LAN/Radmin rooms
-/// synced across REM's VLC Video Player + YouTube streams, with headless background sync.
-/// </summary>
 public sealed class WatchPartyModule : IAppModule, IHeaderConfigurableModule, ICloseableModule, IVlcOpenUiModule
 {
     private readonly DatabaseService _database;
@@ -21,6 +17,7 @@ public sealed class WatchPartyModule : IAppModule, IHeaderConfigurableModule, IC
     private Control? _activeView;
     private WatchPartyViewModel? _activeViewModel;
     private ModuleState _state = ModuleState.Stopped;
+    private string? _pendingMediaUrl;
     private bool _disposed;
 
     public WatchPartyModule(
@@ -53,6 +50,22 @@ public sealed class WatchPartyModule : IAppModule, IHeaderConfigurableModule, IC
 
     public Action? OpenVlcUiRequested { get; set; }
 
+    public void SetIncomingMediaUrl(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        _pendingMediaUrl = url.Trim();
+        if (_activeViewModel is not null)
+        {
+            _activeViewModel.MediaUrlInput = _pendingMediaUrl;
+            _activeViewModel.IsHostTab = true;
+            _pendingMediaUrl = null;
+        }
+    }
+
     public event EventHandler<ModuleState>? StateChanged;
     public event EventHandler? StatusSummaryChanged;
 
@@ -69,6 +82,12 @@ public sealed class WatchPartyModule : IAppModule, IHeaderConfigurableModule, IC
                 _videoPlayerModule.Engine,
                 _actionLog);
             _activeViewModel.IsHeaderVisible = _database.LoadSettings().ShowAppHeaderBar;
+            if (!string.IsNullOrWhiteSpace(_pendingMediaUrl))
+            {
+                _activeViewModel.MediaUrlInput = _pendingMediaUrl;
+                _activeViewModel.IsHostTab = true;
+                _pendingMediaUrl = null;
+            }
             _activeView = new WatchPartyView
             {
                 DataContext = _activeViewModel

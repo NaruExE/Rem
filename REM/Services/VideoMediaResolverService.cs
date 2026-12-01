@@ -4,10 +4,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Resolves local video files, direct HTTP/HLS/DASH streams (with optional Referer),
-/// and embed/web links via local yt-dlp.exe strictly asynchronously.
-/// </summary>
 public sealed class VideoMediaResolverService
 {
     private static readonly HashSet<string> DirectMediaExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -34,6 +30,7 @@ public sealed class VideoMediaResolverService
         string? referer = null,
         string? titleOverride = null,
         int? maxHeight = null,
+        bool audioOnly = false,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(input))
@@ -44,7 +41,6 @@ public sealed class VideoMediaResolverService
         var cleaned = input.Trim().Trim('"').Trim();
         var cleanReferer = string.IsNullOrWhiteSpace(referer) ? null : referer.Trim();
 
-        // 1. Local file path or file:// URI
         if (TryResolveLocalPath(cleaned, out var localPath))
         {
             var localTitle = string.IsNullOrWhiteSpace(titleOverride)
@@ -65,7 +61,6 @@ public sealed class VideoMediaResolverService
             throw new ArgumentException($"Unsupported or missing media source: '{cleaned}'.", nameof(input));
         }
 
-        // 2. Direct stream / HLS / DASH URLs (.m3u8, .mpd, .mp4, .webm, etc.)
         var ext = Path.GetExtension(uri.AbsolutePath);
         if (!string.IsNullOrWhiteSpace(ext) && DirectStreamExtensions.Contains(ext))
         {
@@ -83,7 +78,6 @@ public sealed class VideoMediaResolverService
                 UsedYtDlp: false);
         }
 
-        // 3. Web / embed / YouTube / Twitch VOD links -> silent yt-dlp.exe extraction
         var exePath = await _ytDlp.EnsureExecutableAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new FileNotFoundException("yt-dlp.exe was not found and automatic download failed.");
 
@@ -93,7 +87,6 @@ public sealed class VideoMediaResolverService
         }
         catch
         {
-            // Continue even if cache directory creation is blocked.
         }
 
         var psi = new ProcessStartInfo(exePath)
@@ -107,7 +100,9 @@ public sealed class VideoMediaResolverService
         };
 
         psi.ArgumentList.Add("-f");
-        psi.ArgumentList.Add(BuildFormatSelector(maxHeight));
+        psi.ArgumentList.Add(audioOnly
+            ? "bestaudio[ext=m4a]/bestaudio[protocol^=http]/bestaudio/audio_only/worst"
+            : BuildFormatSelector(maxHeight));
         psi.ArgumentList.Add("--get-title");
         psi.ArgumentList.Add("--get-url");
         psi.ArgumentList.Add("--no-playlist");
@@ -141,7 +136,6 @@ public sealed class VideoMediaResolverService
             }
             catch
             {
-                // Ignore kill race.
             }
         });
 

@@ -4,10 +4,6 @@ using Avalonia.Threading;
 
 namespace REM.Services;
 
-/// <summary>
-/// Attaches native Windows taskbar hover thumbnail media controls (Prev / Play-Pause / Next)
-/// controlling whichever REM audio engine (Spotify Soloist or Audio Streamer) is active.
-/// </summary>
 public sealed class TaskbarMediaControlService : IDisposable
 {
     private const int WmCommand = 0x0111;
@@ -49,6 +45,7 @@ public sealed class TaskbarMediaControlService : IDisposable
         None,
         Spotify,
         AudioStreamer,
+        StreamWatcher,
         VideoPlayer
     }
 
@@ -129,10 +126,18 @@ public sealed class TaskbarMediaControlService : IDisposable
     private static extern bool DestroyIcon(IntPtr hIcon);
 
     private readonly Window _window;
+    private readonly DatabaseService? _database;
     private readonly SpotifySoloistService _soloist;
     private readonly AudioPlaybackEngine _audioEngine;
     private readonly VideoPlayerService? _videoEngine;
+    private readonly VideoPlayerService? _streamWatchEngine;
     private readonly ActionLogService _actionLog;
+    private readonly Func<Task>? _onAudioNext;
+    private readonly Func<Task>? _onAudioPrev;
+    private readonly Func<Task>? _onStreamWatchNext;
+    private readonly Func<Task>? _onStreamWatchPrev;
+    private readonly Func<bool>? _hasAudioQueueNext;
+    private readonly Func<bool>? _hasStreamWatchQueueNext;
     private readonly uint _taskbarCreatedMsg;
 
     private ITaskbarList3? _taskbarList;
@@ -150,6 +155,7 @@ public sealed class TaskbarMediaControlService : IDisposable
     private string _lastSoloistPreKey = string.Empty;
     private string _lastAudioPreKey = string.Empty;
     private string _lastVideoPreKey = string.Empty;
+    private string _lastStreamWatchPreKey = string.Empty;
     private bool _disposed;
 
     public TaskbarMediaControlService(
@@ -157,13 +163,29 @@ public sealed class TaskbarMediaControlService : IDisposable
         SpotifySoloistService soloist,
         AudioPlaybackEngine audioEngine,
         ActionLogService actionLog,
-        VideoPlayerService? videoEngine = null)
+        VideoPlayerService? videoEngine = null,
+        DatabaseService? database = null,
+        VideoPlayerService? streamWatchEngine = null,
+        Func<Task>? onAudioNext = null,
+        Func<Task>? onAudioPrev = null,
+        Func<Task>? onStreamWatchNext = null,
+        Func<Task>? onStreamWatchPrev = null,
+        Func<bool>? hasAudioQueueNext = null,
+        Func<bool>? hasStreamWatchQueueNext = null)
     {
         _window = window;
+        _database = database;
         _soloist = soloist;
         _audioEngine = audioEngine;
         _videoEngine = videoEngine;
+        _streamWatchEngine = streamWatchEngine;
         _actionLog = actionLog;
+        _onAudioNext = onAudioNext;
+        _onAudioPrev = onAudioPrev;
+        _onStreamWatchNext = onStreamWatchNext;
+        _onStreamWatchPrev = onStreamWatchPrev;
+        _hasAudioQueueNext = hasAudioQueueNext;
+        _hasStreamWatchQueueNext = hasStreamWatchQueueNext;
 
         if (!OperatingSystem.IsWindows())
         {
@@ -180,11 +202,25 @@ public sealed class TaskbarMediaControlService : IDisposable
         {
             _videoEngine.PlaybackStateChanged += OnVideoStateChanged;
         }
+        if (_streamWatchEngine is not null)
+        {
+            _streamWatchEngine.PlaybackStateChanged += OnStreamWatchStateChanged;
+        }
 
         if (_window.TryGetPlatformHandle() is { Handle: var h } && h != IntPtr.Zero)
         {
             InitializeForWindow(h);
         }
+    }
+
+    public void RefreshGlobalHotkeysEnabled()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(SyncGlobalMediaHotKeys);
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)
@@ -203,6 +239,7 @@ public sealed class TaskbarMediaControlService : IDisposable
 
     private void InitializeForWindow(IntPtr hwnd)
     {
+        // win32 wndproc + COM ITaskbarList3 voodoo, DO NOT FUCKING TOUCH THIS unless thumbnail buttons actually break
         _hwnd = hwnd;
         if (!_hookAttached)
         {
@@ -402,6 +439,32 @@ public sealed class TaskbarMediaControlService : IDisposable
         Dispatcher.UIThread.Post(UpdateButtonsAndTooltip);
     }
 
+    private void OnStreamWatchStateChanged(object? sender, Models.VideoPlaybackSnapshot snapshot)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (snapshot.IsPlaying)
+        {
+            _lastActiveTarget = ActiveTarget.StreamWatcher;
+        }
+        else if (_lastActiveTarget == ActiveTarget.None && !string.IsNullOrWhiteSpace(snapshot.CurrentTitle))
+        {
+            _lastActiveTarget = ActiveTarget.StreamWatcher;
+        }
+
+        var key = $"{snapshot.IsPlaying}|{snapshot.IsPaused}|{snapshot.CurrentTitle}";
+        if (string.Equals(key, _lastStreamWatchPreKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastStreamWatchPreKey = key;
+        Dispatcher.UIThread.Post(UpdateButtonsAndTooltip);
+    }
+
     private void EnsureButtonsAttached()
     {
         if (_disposed || _taskbarList is null || _hwnd == IntPtr.Zero || _buttonsAdded)
@@ -422,7 +485,6 @@ public sealed class TaskbarMediaControlService : IDisposable
         }
         catch
         {
-            // Ignore if shell taskbar handle isn't ready yet.
         }
     }
 
@@ -457,7 +519,6 @@ public sealed class TaskbarMediaControlService : IDisposable
         }
         catch
         {
-            // Ignore transient shell update failures.
         }
     }
 
@@ -470,20 +531,27 @@ public sealed class TaskbarMediaControlService : IDisposable
         var audioHasTrack = _audioEngine.CurrentTrack is not null;
         var audioPlaying = audioHasTrack && _audioEngine.IsPlaying;
 
+        var swHasTrack = _streamWatchEngine is { IsInitialized: true } &&
+                         (_streamWatchEngine.IsPlaying || _streamWatchEngine.IsPaused || !string.IsNullOrWhiteSpace(_streamWatchEngine.CurrentTitle));
+        var swPlaying = swHasTrack && _streamWatchEngine!.IsPlaying;
+
         var videoHasTrack = _videoEngine is { IsInitialized: true } &&
                             (_videoEngine.IsPlaying || _videoEngine.IsPaused || !string.IsNullOrWhiteSpace(_videoEngine.CurrentTitle));
         var videoPlaying = videoHasTrack && _videoEngine!.IsPlaying;
 
-        if (soloistPlaying && !audioPlaying && !videoPlaying) return ActiveTarget.Spotify;
-        if (audioPlaying && !soloistPlaying && !videoPlaying) return ActiveTarget.AudioStreamer;
-        if (videoPlaying && !soloistPlaying && !audioPlaying) return ActiveTarget.VideoPlayer;
+        if (soloistPlaying && !audioPlaying && !swPlaying && !videoPlaying) return ActiveTarget.Spotify;
+        if (audioPlaying && !soloistPlaying && !swPlaying && !videoPlaying) return ActiveTarget.AudioStreamer;
+        if (swPlaying && !soloistPlaying && !audioPlaying && !videoPlaying) return ActiveTarget.StreamWatcher;
+        if (videoPlaying && !soloistPlaying && !audioPlaying && !swPlaying) return ActiveTarget.VideoPlayer;
 
         if (_lastActiveTarget == ActiveTarget.Spotify && soloistHasTrack) return ActiveTarget.Spotify;
         if (_lastActiveTarget == ActiveTarget.AudioStreamer && audioHasTrack) return ActiveTarget.AudioStreamer;
+        if (_lastActiveTarget == ActiveTarget.StreamWatcher && swHasTrack) return ActiveTarget.StreamWatcher;
         if (_lastActiveTarget == ActiveTarget.VideoPlayer && videoHasTrack) return ActiveTarget.VideoPlayer;
 
         if (soloistHasTrack) return ActiveTarget.Spotify;
         if (audioHasTrack) return ActiveTarget.AudioStreamer;
+        if (swHasTrack) return ActiveTarget.StreamWatcher;
         if (videoHasTrack) return ActiveTarget.VideoPlayer;
         return ActiveTarget.None;
     }
@@ -511,11 +579,20 @@ public sealed class TaskbarMediaControlService : IDisposable
 
             case ActiveTarget.AudioStreamer:
                 isPlaying = _audioEngine.IsPlaying;
-                canPrev = !_audioEngine.IsLive && _audioEngine.DurationSeconds > 0;
+                canPrev = (_onAudioPrev is not null && _audioEngine.CurrentTrack is not null) || (!_audioEngine.IsLive && _audioEngine.DurationSeconds > 0);
                 canPlayPause = true;
-                canNext = false;
-                prevTip = "Restart track";
+                canNext = _onAudioNext is not null && (_hasAudioQueueNext?.Invoke() ?? true);
+                prevTip = "Previous / Restart track";
                 playTip = isPlaying ? "Pause Audio" : "Resume Audio";
+                break;
+
+            case ActiveTarget.StreamWatcher:
+                isPlaying = _streamWatchEngine?.IsPlaying == true;
+                canPrev = _onStreamWatchPrev is not null || (_streamWatchEngine is { DurationMs: > 0 });
+                canPlayPause = _streamWatchEngine is not null;
+                canNext = _onStreamWatchNext is not null && (_hasStreamWatchQueueNext?.Invoke() ?? true);
+                prevTip = "Previous / Restart stream";
+                playTip = isPlaying ? "Pause Stream" : "Resume Stream";
                 break;
 
             case ActiveTarget.VideoPlayer:
@@ -580,6 +657,12 @@ public sealed class TaskbarMediaControlService : IDisposable
             return $"REM · {verb}: {audioTrack.Title}";
         }
 
+        if (target == ActiveTarget.StreamWatcher && _streamWatchEngine is { CurrentTitle: { } swTitle })
+        {
+            var verb = _streamWatchEngine.IsPlaying ? "Watching" : "Paused";
+            return $"REM · {verb}: {swTitle}";
+        }
+
         if (target == ActiveTarget.VideoPlayer && _videoEngine is { CurrentTitle: { } vidTitle })
         {
             var verb = _videoEngine.IsPlaying ? "Playing" : "Paused";
@@ -613,13 +696,48 @@ public sealed class TaskbarMediaControlService : IDisposable
                 switch (btnId)
                 {
                     case BtnPrevId:
-                        if (!_audioEngine.IsLive && _audioEngine.DurationSeconds > 0)
+                        if (_onAudioPrev is not null)
+                        {
+                            _ = _onAudioPrev();
+                        }
+                        else if (!_audioEngine.IsLive && _audioEngine.DurationSeconds > 0)
                         {
                             _audioEngine.SeekSeconds(0);
                         }
                         break;
                     case BtnPlayPauseId:
                         _ = _audioEngine.TogglePauseAsync();
+                        break;
+                    case BtnNextId:
+                        if (_onAudioNext is not null)
+                        {
+                            _ = _onAudioNext();
+                        }
+                        break;
+                }
+                break;
+
+            case ActiveTarget.StreamWatcher when _streamWatchEngine is not null:
+                switch (btnId)
+                {
+                    case BtnPrevId:
+                        if (_onStreamWatchPrev is not null)
+                        {
+                            _ = _onStreamWatchPrev();
+                        }
+                        else if (_streamWatchEngine.DurationMs > 0)
+                        {
+                            _ = _streamWatchEngine.SeekAsync(0);
+                        }
+                        break;
+                    case BtnPlayPauseId:
+                        _ = _streamWatchEngine.TogglePauseAsync();
+                        break;
+                    case BtnNextId:
+                        if (_onStreamWatchNext is not null)
+                        {
+                            _ = _onStreamWatchNext();
+                        }
                         break;
                 }
                 break;
@@ -651,6 +769,9 @@ public sealed class TaskbarMediaControlService : IDisposable
             case ActiveTarget.AudioStreamer:
                 _ = _audioEngine.PauseIfPlayingAsync();
                 break;
+            case ActiveTarget.StreamWatcher when _streamWatchEngine is not null:
+                _ = _streamWatchEngine.PauseAsync();
+                break;
             case ActiveTarget.VideoPlayer when _videoEngine is not null:
                 _ = _videoEngine.PauseAsync();
                 break;
@@ -664,7 +785,11 @@ public sealed class TaskbarMediaControlService : IDisposable
             return;
         }
 
-        var shouldRegister = ResolveTarget() != ActiveTarget.None;
+        var rawGlobalKeys = _database?.GetSetting(DatabaseService.KeyMediaGlobalKeysEnabled);
+        var enabledInSettings = string.IsNullOrWhiteSpace(rawGlobalKeys) ||
+                                (!string.Equals(rawGlobalKeys, "0", StringComparison.Ordinal) &&
+                                 !string.Equals(rawGlobalKeys, "false", StringComparison.OrdinalIgnoreCase));
+        var shouldRegister = enabledInSettings && ResolveTarget() != ActiveTarget.None;
         if (shouldRegister == _hotKeysRegistered)
         {
             return;
@@ -714,13 +839,12 @@ public sealed class TaskbarMediaControlService : IDisposable
         {
             for (var x = 0; x < size; x++)
             {
-                // Keep transparent (0x00000000) except lit white glyph pixels (0xFFF2F4F8)
                 argb[y * size + x] = isLit(x, y) ? unchecked((int)0xFFF2F4F8) : 0;
             }
         }
 
         var maskRowBytes = ((size + 15) / 16) * 2;
-        var mask = new byte[maskRowBytes * size]; // all zeroes -> alpha channel governs transparency
+        var mask = new byte[maskRowBytes * size];
 
         var hColor = CreateBitmap(size, size, 1, 32, argb);
         var hMask = CreateBitmap(size, size, 1, 1, mask);
@@ -791,6 +915,10 @@ public sealed class TaskbarMediaControlService : IDisposable
         {
             _videoEngine.PlaybackStateChanged -= OnVideoStateChanged;
         }
+        if (_streamWatchEngine is not null)
+        {
+            _streamWatchEngine.PlaybackStateChanged -= OnStreamWatchStateChanged;
+        }
 
         if (_hookAttached)
         {
@@ -800,7 +928,6 @@ public sealed class TaskbarMediaControlService : IDisposable
             }
             catch
             {
-                // Ignore if window already closed.
             }
         }
 
@@ -831,4 +958,3 @@ public sealed class TaskbarMediaControlService : IDisposable
         }
     }
 }
-

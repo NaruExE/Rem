@@ -4,14 +4,12 @@ using System.Text.RegularExpressions;
 
 namespace REM.Services;
 
-/// <summary>
-/// Manages lazy download and silent child-process lifecycle of cloudflared.exe
-/// for CGNAT-friendly Quick Tunnels (zero router port-forwarding required).
-/// </summary>
 public sealed partial class CloudflaredTunnelService : IDisposable
 {
-    private const string LatestCloudflaredUrl =
-        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe";
+    private const string PinnedCloudflaredUrl =
+        "https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-windows-amd64.exe";
+    private const string ExpectedCloudflaredSha256 =
+        "555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113";
 
     private static readonly SemaphoreSlim DownloadGate = new(1, 1);
 
@@ -111,7 +109,7 @@ public sealed partial class CloudflaredTunnelService : IDisposable
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("REM/1.0");
 
                 using var resp = await http.GetAsync(
-                    LatestCloudflaredUrl,
+                    PinnedCloudflaredUrl,
                     HttpCompletionOption.ResponseHeadersRead,
                     cancellationToken).ConfigureAwait(false);
                 resp.EnsureSuccessStatusCode();
@@ -122,7 +120,10 @@ public sealed partial class CloudflaredTunnelService : IDisposable
                     await remoteStream.CopyToAsync(localStream, cancellationToken).ConfigureAwait(false);
                 }
 
-                var (valid, sha, err) = ToolIntegrityHelper.ValidateExecutableAndHash(tempPath, minBytes: 1_000_000);
+                var (valid, sha, err) = ToolIntegrityHelper.ValidateExecutableAndHash(
+                    tempPath,
+                    expectedSha256Hex: ExpectedCloudflaredSha256,
+                    minBytes: 1_000_000);
                 if (!valid)
                 {
                     try { File.Delete(tempPath); } catch { }

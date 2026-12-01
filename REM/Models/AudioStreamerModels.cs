@@ -43,12 +43,33 @@ public sealed record TwitchLiveStream(
     string Title,
     int ViewerCount,
     string Language,
-    string? ThumbnailUrl)
+    string? ThumbnailUrl,
+    DateTimeOffset? StartedAtUtc = null)
 {
     public string StreamPageUrl => $"https://www.twitch.tv/{UserLogin}";
     public string ViewersDisplay => ViewerCount >= 1000
         ? $"{ViewerCount / 1000.0:F1}K viewers"
         : $"{ViewerCount} viewers";
+    public string UptimeDisplay
+    {
+        get
+        {
+            if (StartedAtUtc is not { } started)
+            {
+                return string.Empty;
+            }
+
+            var elapsed = DateTimeOffset.UtcNow - started;
+            if (elapsed < TimeSpan.Zero)
+            {
+                return string.Empty;
+            }
+
+            return elapsed.TotalHours >= 1
+                ? $"{(int)elapsed.TotalHours}h {elapsed.Minutes:D2}m"
+                : $"{Math.Max(1, elapsed.Minutes)}m";
+        }
+    }
 }
 
 public sealed record TwitchStreamsPage(
@@ -60,4 +81,3 @@ public sealed record YouTubeChannelItem(
     string Title,
     string Url,
     string? ThumbnailUrl = null);
-

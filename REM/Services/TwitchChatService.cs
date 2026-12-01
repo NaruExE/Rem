@@ -4,10 +4,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Lightweight IRC-over-WebSocket Twitch chat client using built-in ClientWebSocket.
-/// Supports authenticated Read/Send via OAuth or anonymous read-only fallback.
-/// </summary>
 public sealed class TwitchChatService : IDisposable
 {
     private static readonly Uri TwitchIrcEndpoint = new("wss://irc-ws.chat.twitch.tv:443");
@@ -148,6 +144,7 @@ public sealed class TwitchChatService : IDisposable
         await _sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // twitch IRC caps lines at 500 chars and drops you if you burst without serializing
             await SendRawLineLockedAsync(ws, $"PRIVMSG #{_channel} :{cleaned}", cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -155,7 +152,6 @@ public sealed class TwitchChatService : IDisposable
             _sendGate.Release();
         }
 
-        // Twitch IRC does not echo our own PRIVMSG back over the socket, so emit locally.
         var selfName = _authenticatedDisplayName ?? _authenticatedIrcLogin ?? "You";
         MessageReceived?.Invoke(this, new RawTwitchChatMessage(
             Id: Guid.NewGuid().ToString("N"),

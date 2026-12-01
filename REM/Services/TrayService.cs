@@ -174,4 +174,3 @@ public sealed class TrayService : IDisposable
         _trayIcon.Menu = menu;
     }
 }
-

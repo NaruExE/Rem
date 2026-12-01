@@ -5,10 +5,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Plain HttpClient + System.Text.Json TMDB v3 client using profile/app-configured
-/// Bearer Read Access Token, with w342 poster URL helpers and RAM-capped bitmap cache.
-/// </summary>
 public sealed class TmdbService : IDisposable
 {
     public const string ApiBaseUrl = "https://api.themoviedb.org/3";
@@ -310,8 +306,6 @@ public sealed class TmdbService : IDisposable
                     return raceWinner;
                 }
 
-                // Do not evict/dispose bitmaps while visible in Browse grids after "Show More";
-                // ClearPosterCache() disposes all bitmaps cleanly on tab switch, view change, and Kill.
                 _posterCache[key] = bitmap;
                 return bitmap;
             }
@@ -379,7 +373,6 @@ public sealed class TmdbService : IDisposable
             if (!string.Equals(mediaType, "movie", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(mediaType, "tv", StringComparison.OrdinalIgnoreCase))
             {
-                // Multi-search returns "person" entries too; skip them cleanly.
                 continue;
             }
 

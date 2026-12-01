@@ -11,7 +11,6 @@
           ClipToBounds="True">
     <Grid ColumnDefinitions="188,*">
 
-      <!-- Left Navigation Rail -->
       <Border Grid.Column="0"
               Background="{DynamicResource SidebarBackgroundBrush}"
               BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -91,7 +90,6 @@
         </Grid>
       </Border>
 
-      <!-- Right Page Content -->
       <Grid Grid.Column="1" RowDefinitions="Auto,*">
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="24,18,18,10">
           <TextBlock Text="{Binding ModuleName}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -112,7 +110,6 @@
               <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
             </Border>
 
-            <!-- PAGE 1: GENERAL -->
             <StackPanel Spacing="12" IsVisible="{Binding IsGeneralPage}">
               <Border Background="{DynamicResource SurfaceAltBrush}"
                       BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -125,7 +122,6 @@
                 </StackPanel>
               </Border>
 
-              <!-- Audio Streamer Specific General Options -->
               <StackPanel Spacing="12" IsVisible="{Binding IsAudioStreamer}">
                 <Border Background="{DynamicResource SurfaceAltBrush}"
                         BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -190,6 +186,120 @@
                         BorderThickness="1"
                         CornerRadius="{DynamicResource ControlCornerRadius}"
                         Padding="14,12">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2" Margin="0,0,12,0">
+                      <TextBlock Text="Pre-resolve Next Queue Track" FontSize="14" FontWeight="SemiBold" />
+                      <TextBlock Text="Fetches the next queued audio stream URL shortly before the current track finishes for near-instant transitions"
+                                 Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding PreResolveNextTrack}"
+                                  OnContent="On" OffContent="Off"
+                                  MinWidth="0"
+                                  VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <Border Background="{DynamicResource SurfaceAltBrush}"
+                        BorderBrush="{DynamicResource BorderSoftBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{DynamicResource ControlCornerRadius}"
+                        Padding="14,12">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2" Margin="0,0,12,0">
+                      <TextBlock Text="Save &amp; Resume Playback Position" FontSize="14" FontWeight="SemiBold" />
+                      <TextBlock Text="Stores timestamps locally for longer YouTube tracks and videos and offers a one-click Resume banner"
+                                 Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding ResumePlaybackPosition}"
+                                  OnContent="On" OffContent="Off"
+                                  MinWidth="0"
+                                  VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <Border Background="{DynamicResource SurfaceAltBrush}"
+                        BorderBrush="{DynamicResource BorderSoftBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{DynamicResource ControlCornerRadius}"
+                        Padding="14,12">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2" Margin="0,0,12,0">
+                      <TextBlock Text="YouTube Chapters Timeline" FontSize="14" FontWeight="SemiBold" />
+                      <TextBlock Text="Loads video chapter markers when playing YouTube media so you can jump directly to chapters"
+                                 Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding LoadYouTubeChapters}"
+                                  OnContent="On" OffContent="Off"
+                                  MinWidth="0"
+                                  VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <Border Background="{DynamicResource SurfaceAltBrush}"
+                        BorderBrush="{DynamicResource BorderSoftBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{DynamicResource ControlCornerRadius}"
+                        Padding="14,12">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2" Margin="0,0,12,0">
+                      <TextBlock Text="Global Hardware Media Keys" FontSize="14" FontWeight="SemiBold" />
+                      <TextBlock Text="Lets keyboard Play/Pause, Next, Previous, and Stop keys control Audio Streamer or Stream Watcher"
+                                 Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding GlobalMediaKeysEnabled}"
+                                  OnContent="On" OffContent="Off"
+                                  MinWidth="0"
+                                  VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <Border Background="{DynamicResource SurfaceAltBrush}"
+                        BorderBrush="{DynamicResource BorderSoftBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{DynamicResource ControlCornerRadius}"
+                        Padding="14,12">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2" Margin="0,0,12,0">
+                      <TextBlock Text="Auto-Load YouTube Subtitles (CC)" FontSize="14" FontWeight="SemiBold" />
+                      <TextBlock Text="Loads available YouTube caption tracks automatically when starting video playback in Stream Watcher"
+                                 Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding AutoLoadSubtitles}"
+                                  OnContent="On" OffContent="Off"
+                                  MinWidth="0"
+                                  VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <Border Background="{DynamicResource SurfaceAltBrush}"
+                        BorderBrush="{DynamicResource BorderSoftBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{DynamicResource ControlCornerRadius}"
+                        Padding="14,12">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2" Margin="0,0,12,0">
+                      <TextBlock Text="SponsorBlock Auto-Skip (Opt-In)" FontSize="14" FontWeight="SemiBold" />
+                      <TextBlock Text="Queries public SponsorBlock timestamps for YouTube video IDs and skips sponsor segments with an Undo option"
+                                 Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding SponsorBlockEnabled}"
+                                  OnContent="On" OffContent="Off"
+                                  MinWidth="0"
+                                  VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <Border Background="{DynamicResource SurfaceAltBrush}"
+                        BorderBrush="{DynamicResource BorderSoftBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{DynamicResource ControlCornerRadius}"
+                        Padding="14,12">
                   <StackPanel Spacing="4">
                     <TextBlock Text="yt-dlp.exe Status" FontSize="13" FontWeight="SemiBold" />
                     <TextBlock Text="{Binding YtDlpStatusText}" Classes="muted" FontSize="11" TextWrapping="WrapWithOverflow" />
@@ -197,7 +307,6 @@
                 </Border>
               </StackPanel>
 
-              <!-- Spotify Specific General Display Options -->
               <StackPanel Spacing="12" IsVisible="{Binding IsSpotify}">
                 <Border Background="{DynamicResource SurfaceAltBrush}"
                         BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -346,7 +455,6 @@
                   </StackPanel>
                 </Border>
 
-                <!-- Mood Engine Defaults & Learned Tag Reset -->
                 <Border Background="{DynamicResource SurfaceAltBrush}"
                         BorderBrush="{DynamicResource BorderSoftBrush}"
                         BorderThickness="1"
@@ -402,7 +510,6 @@
                 </Border>
               </StackPanel>
 
-              <!-- Remove Module from Profile -->
               <Border Background="{DynamicResource DangerBgBrush}"
                       CornerRadius="{DynamicResource ControlCornerRadius}"
                       Padding="14,12">
@@ -426,7 +533,6 @@
               </Border>
             </StackPanel>
 
-            <!-- PAGE 2: YOUTUBE FYP & ACCOUNT BROWSER -->
             <StackPanel Spacing="12" IsVisible="{Binding IsYouTubePage}">
               <Border Background="{DynamicResource SurfaceAltBrush}"
                       BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -513,7 +619,6 @@
               </StackPanel>
             </StackPanel>
 
-            <!-- PAGE 3: TWITCH API -->
             <StackPanel Spacing="12" IsVisible="{Binding IsTwitchApiPage}">
               <Border Background="{DynamicResource SurfaceAltBrush}"
                       BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -565,7 +670,6 @@
               </Border>
             </StackPanel>
 
-            <!-- PAGE 4: PINNED CATEGORIES -->
             <StackPanel Spacing="10" IsVisible="{Binding IsCategoriesPage}">
               <TextBlock Text="Pinned Twitch categories for this profile (use + Category in Audio Streamer to add more)."
                          Classes="muted" FontSize="12" TextWrapping="Wrap" />
@@ -595,7 +699,6 @@
               </ItemsControl>
             </StackPanel>
 
-            <!-- PAGE 5: SPOTIFY & APIs -->
             <StackPanel Spacing="12" IsVisible="{Binding IsSpotifyApiPage}">
               <Border Background="{DynamicResource SurfaceAltBrush}"
                       BorderBrush="{DynamicResource BorderSoftBrush}"

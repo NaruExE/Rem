@@ -43,7 +43,6 @@ public sealed class YouTubeSearchPager : IAsyncDisposable
             try { _cts.Cancel(); } catch { }
         });
 
-        // Phase 1: Pull fast results from YoutubeExplode until its stream finishes.
         while (!_explodeDone && items.Count < targetCount)
         {
             bool moved;
@@ -82,7 +81,6 @@ public sealed class YouTubeSearchPager : IAsyncDisposable
                 $"https://i.ytimg.com/vi/{videoId}/mqdefault.jpg"));
         }
 
-        // Phase 2: Seamlessly continue past YoutubeExplode's limit using yt-dlp ytsearchall.
         if (_explodeDone && items.Count < targetCount && !_exhausted && !cancellationToken.IsCancellationRequested)
         {
             if (_ytDlpNextStart <= 0)
@@ -98,7 +96,6 @@ public sealed class YouTubeSearchPager : IAsyncDisposable
 
                 if (!res.Success)
                 {
-                    // Transient error: keep HasMore true so user can retry Show More.
                     break;
                 }
 

@@ -7,7 +7,6 @@
              x:DataType="vm:DashboardViewModel">
 
   <Grid Background="{DynamicResource AppBackgroundBrush}">
-    <!-- Custom Dashboard Wallpaper Layer -->
     <Image Source="{Binding WallpaperBitmap}"
            Stretch="UniformToFill"
            IsVisible="{Binding HasWallpaper}"
@@ -19,14 +18,12 @@
 
     <Grid ColumnDefinitions="Auto,*">
 
-      <!-- Collapsible Zen-Style Left Vertical Sidebar -->
       <Border Grid.Column="0"
               Classes="zen-sidebar"
               IsVisible="{Binding !IsImmersiveFullscreen}"
               Width="{Binding SidebarWidth}">
         <Grid RowDefinitions="Auto,*,Auto,Auto">
 
-          <!-- Top Brand + Collapse Toggle + Hub Tab -->
           <StackPanel Grid.Row="0" Spacing="10" Margin="10,14,10,0">
             <Grid ColumnDefinitions="Auto,*,Auto"
                   IsVisible="{Binding !IsSidebarCollapsed}"
@@ -80,7 +77,6 @@
               </Button>
             </Grid>
 
-            <!-- Collapsed Top Header -->
             <Button Classes="rem-icon"
                     Command="{Binding ToggleSidebarCommand}"
                     IsVisible="{Binding IsSidebarCollapsed}"
@@ -89,7 +85,6 @@
               <PathIcon Data="{x:Static svc:IconCatalog.SidebarExpand}" Width="16" Height="16" />
             </Button>
 
-            <!-- Hub Home Tab -->
             <Button Classes="sidebar-tab"
                     Classes.active="{Binding IsHubActive}"
                     Command="{Binding ShowHubCommand}"
@@ -116,7 +111,6 @@
             <Border Height="1" Background="{DynamicResource BorderSoftBrush}" Margin="2,2" />
           </StackPanel>
 
-          <!-- Running / Headless / Paused App Tabs -->
           <ScrollViewer Grid.Row="1"
                         Margin="10,8,10,4"
                         HorizontalScrollBarVisibility="Disabled">
@@ -189,7 +183,6 @@
             </StackPanel>
           </ScrollViewer>
 
-          <!-- Larger Flush Bottom-Left Rem Artwork (Starts Directly From the Divider Line) -->
           <Image Grid.Row="2"
                  Source="{Binding CornerArtBitmap}"
                  Stretch="Uniform"
@@ -199,7 +192,6 @@
                  VerticalAlignment="Bottom"
                  IsVisible="{Binding ShowCornerArt}" />
 
-          <!-- Profile + Settings Footer + Bottom-Left Grayed-Out Bandwidth Readout -->
           <Border Grid.Row="3"
                   BorderBrush="{DynamicResource BorderSoftBrush}"
                   BorderThickness="0,1,0,0"
@@ -260,7 +252,6 @@
                            ToolTip.Tip="{Binding BandwidthTooltip}" />
               </StackPanel>
 
-              <!-- Collapsed Footer -->
               <StackPanel Spacing="6"
                           HorizontalAlignment="Center"
                           IsVisible="{Binding IsSidebarCollapsed}">
@@ -286,10 +277,8 @@
         </Grid>
       </Border>
 
-      <!-- Right Workspace Pane -->
       <Grid x:Name="WorkspaceHostGrid" Grid.Column="1" Background="{DynamicResource AppBackgroundBrush}">
 
-        <!-- App Hub Grid -->
         <Grid RowDefinitions="Auto,*"
               Margin="32,26,32,28"
               IsVisible="{Binding IsHubActive}">
@@ -317,7 +306,6 @@
                 </StackPanel>
               </Border>
 
-              <!-- Clean App Tiles + Add an App at the end of the row -->
               <ItemsControl ItemsSource="{Binding DashboardCards}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
@@ -436,11 +424,9 @@
           </ScrollViewer>
         </Grid>
 
-        <!-- Running App Workspace View -->
         <ContentControl Content="{Binding ActiveModuleView}"
                         IsVisible="{Binding IsModuleViewOpen}" />
 
-        <!-- Moveable Bottom-Right Headless Mini-Player Dock (visible only when 1+ media apps run Headless) -->
         <StackPanel x:Name="MiniPlayerDock"
                     Orientation="Horizontal"
                     Spacing="6"
@@ -628,7 +614,6 @@
       </Grid>
     </Grid>
 
-    <!-- Per-Module Settings Modal -->
     <Border IsVisible="{Binding IsModuleSettingsOpen}"
             Classes="modal-overlay"
             Padding="24">
@@ -643,7 +628,6 @@
       </ContentControl>
     </Border>
 
-    <!-- App Action Chooser Modal -->
     <Border IsVisible="{Binding IsActionSheetOpen}"
             Classes="modal-overlay"
             Padding="24">
@@ -653,7 +637,6 @@
               HorizontalAlignment="Center"
               VerticalAlignment="Center">
         <Grid RowDefinitions="Auto,Auto,Auto">
-          <!-- Header with Rem leaning on the right above the status box -->
           <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ZIndex="0">
             <Border Grid.Column="0"
                     Width="42" Height="42"
@@ -697,7 +680,6 @@
             </Button>
           </Grid>
 
-          <!-- Status Box (ZIndex 1 so Rem emerges cleanly from behind its top border) -->
           <Border Grid.Row="1"
                   ZIndex="1"
                   Margin="0,12,0,14"
@@ -731,7 +713,6 @@
             </Grid>
           </Border>
 
-          <!-- Fixed Full-Width Equal Columns Icon Row -->
           <Grid Grid.Row="2" ZIndex="1" ColumnDefinitions="*,*,*,*">
             <Button Grid.Column="0"
                     Classes="rem-primary"
@@ -791,7 +772,6 @@
       </Border>
     </Border>
 
-    <!-- Card-Grid App Picker Popup -->
     <Border IsVisible="{Binding IsAppPickerOpen}"
             Classes="modal-overlay"
             Padding="24">

@@ -59,6 +59,10 @@
     <PackageReference Include="YoutubeExplode" Version="6.6.3" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="REM.Tests" />
+  </ItemGroup>
+
   <Target Name="RemoveUnusedWebView2UiRefs" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>
       <Reference Remove="%(Reference.Identity)" Condition="$([System.String]::Copy('%(Reference.Identity)').Contains('Microsoft.Web.WebView2.Wpf')) or $([System.String]::Copy('%(Reference.Identity)').Contains('Microsoft.Web.WebView2.WinForms'))" />

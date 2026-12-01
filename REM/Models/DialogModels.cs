@@ -20,4 +20,3 @@ public sealed record DialogRequest(
     string Message,
     string? Details,
     IReadOnlyList<DialogButtonOption> Buttons);
-

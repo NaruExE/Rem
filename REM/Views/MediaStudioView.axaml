@@ -8,7 +8,6 @@
 
   <Grid Background="{DynamicResource AppBackgroundBrush}" RowDefinitions="Auto,*,Auto">
 
-    <!-- Row 0: Hideable Top Module Header -->
     <Border Grid.Row="0"
             IsVisible="{Binding IsHeaderVisible}"
             Background="{DynamicResource SurfaceBrush}"
@@ -68,14 +67,11 @@
       </Grid>
     </Border>
 
-    <!-- Row 1: Main Workspace -->
     <Grid Grid.Row="1" ColumnDefinitions="390,*" Margin="20,16">
 
-      <!-- Left Column: Input + Presets -->
       <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Disabled" Margin="0,0,16,0">
         <StackPanel Spacing="12" Margin="0,0,4,0">
 
-          <!-- Input Card -->
           <Border Classes="rem-card" Padding="14">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
@@ -121,7 +117,6 @@
             </StackPanel>
           </Border>
 
-          <!-- Mode Tabs Card -->
           <Border Classes="rem-card" Padding="14">
             <StackPanel Spacing="12">
               <TextBlock Text="Operation Mode" FontSize="13.5" FontWeight="SemiBold" />
@@ -134,7 +129,6 @@
                 <Button Classes="sidebar-tab" Classes.active="{Binding IsImageMode}" Command="{Binding SelectImageModeCommand}" Content="Image" Padding="10,6" FontSize="11.5" Margin="0,0,6,6" />
               </WrapPanel>
 
-              <!-- Discord Compress Settings -->
               <StackPanel Spacing="8" IsVisible="{Binding IsDiscordMode}">
                 <TextBlock Text="Target Size (MB)" Classes="muted" FontSize="11.5" />
                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -151,7 +145,6 @@
                 </Grid>
               </StackPanel>
 
-              <!-- Trim / Clip Settings -->
               <StackPanel Spacing="8" IsVisible="{Binding IsTrimMode}">
                 <Grid ColumnDefinitions="*,*">
                   <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,6,0">
@@ -166,7 +159,6 @@
                 <CheckBox IsChecked="{Binding UseStreamCopy}" Content="Fast lossless stream copy (-c copy, zero quality loss)" FontSize="12" />
               </StackPanel>
 
-              <!-- Convert Video Settings -->
               <StackPanel Spacing="8" IsVisible="{Binding IsVideoMode}">
                 <Grid ColumnDefinitions="*,*">
                   <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,6,0">
@@ -184,7 +176,6 @@
                 </StackPanel>
               </StackPanel>
 
-              <!-- Convert / Extract Audio Settings -->
               <StackPanel Spacing="8" IsVisible="{Binding IsAudioMode}">
                 <Grid ColumnDefinitions="*,*">
                   <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,6,0">
@@ -199,7 +190,6 @@
                 <TextBlock Text="Works on both audio files and video files (extracts clean audio track)." Classes="muted" FontSize="11" TextWrapping="Wrap" />
               </StackPanel>
 
-              <!-- Convert Image Settings -->
               <StackPanel Spacing="8" IsVisible="{Binding IsImageMode}">
                 <Grid ColumnDefinitions="*,*">
                   <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,6,0">
@@ -243,7 +233,6 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- Right Column: Job Queue -->
       <Grid Grid.Column="1" RowDefinitions="Auto,*">
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
           <TextBlock Grid.Column="0" Text="Conversion Queue" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -325,7 +314,6 @@
       </Grid>
     </Grid>
 
-    <!-- Row 2: Bottom Status Bar -->
     <Border Grid.Row="2"
             Background="{DynamicResource SurfaceBrush}"
             BorderBrush="{DynamicResource BorderSoftBrush}"

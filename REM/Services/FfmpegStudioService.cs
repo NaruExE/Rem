@@ -6,10 +6,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Lazy FFmpeg &amp; FFprobe studio engine running sequential encodes cleanly in the background
-/// with target-size bitrate math, stream-copy clipping, format conversion, and hard process-tree teardown.
-/// </summary>
 public sealed class FfmpegStudioService : IDisposable
 {
     private readonly DatabaseService _database;
@@ -204,7 +200,6 @@ public sealed class FfmpegStudioService : IDisposable
         TryKillProcessTree(_activeProcess);
         _activeProcess = null;
 
-        // Wait briefly for sequential worker lock to drain so no active ffmpeg remains.
         if (await _workerGate.WaitAsync(1500).ConfigureAwait(false))
         {
             _workerGate.Release();
@@ -393,7 +388,6 @@ public sealed class FfmpegStudioService : IDisposable
                 }
                 else if (line.StartsWith("out_time_ms=", StringComparison.Ordinal))
                 {
-                    // Note: ffmpeg reports out_time_ms in microseconds despite the name in -progress output.
                     if (long.TryParse(line.AsSpan("out_time_ms=".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out var us))
                     {
                         currentOutTimeUs = us;
@@ -790,7 +784,6 @@ public sealed class FfmpegStudioService : IDisposable
             return (args, expectedDur, $"Converting audio to {fmt.ToUpperInvariant()}...");
         }
 
-        // ConvertVideo
         args.Add("-i");
         args.Add(req.InputPath);
 

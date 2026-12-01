@@ -8,10 +8,6 @@ using REM.Views;
 
 namespace REM.Modules;
 
-/// <summary>
-/// Standalone "Media Grabber" module combining yt-dlp and lazy aria2c RPC downloading
-/// with background queue execution, headless detachment, and hard child-process teardown on Kill.
-/// </summary>
 public sealed class MediaGrabberModule : IAppModule, IHeaderConfigurableModule, ICloseableModule, IVlcPlayMediaModule
 {
     private readonly DatabaseService _database;

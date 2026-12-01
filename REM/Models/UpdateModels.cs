@@ -87,6 +87,7 @@ public sealed class UpdateCheckResult
     public string? ReleaseUrl { get; init; }
     public string? ReleaseNotes { get; init; }
     public string? ZipDownloadUrl { get; init; }
+    public string? ExpectedZipSha256 { get; init; }
     public long ZipTotalBytes { get; init; }
     public UpdateManifest? Manifest { get; init; }
     public IReadOnlyList<UpdateManifestFile> FilesToDownload { get; init; } = Array.Empty<UpdateManifestFile>();

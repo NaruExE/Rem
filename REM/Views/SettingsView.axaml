@@ -12,7 +12,6 @@
           ClipToBounds="True">
     <Grid ColumnDefinitions="188,*">
 
-      <!-- Left Navigation Rail -->
       <Border Grid.Column="0"
               Background="{DynamicResource SidebarBackgroundBrush}"
               BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -71,7 +70,6 @@
         </Grid>
       </Border>
 
-      <!-- Right Page Content -->
       <Grid Grid.Column="1" RowDefinitions="Auto,*">
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="24,18,18,10">
           <TextBlock Text="General" FontSize="18" FontWeight="SemiBold" IsVisible="{Binding IsGeneralPage}" />
@@ -89,7 +87,6 @@
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="14" Margin="24,4,24,24">
 
-            <!-- PAGE 1: GENERAL -->
             <StackPanel Spacing="12" IsVisible="{Binding IsGeneralPage}">
               <Border Background="{DynamicResource SurfaceAltBrush}"
                       BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -216,7 +213,6 @@
                 </StackPanel>
               </Border>
 
-              <!-- App Updates (GitHub) -->
               <Border Background="{DynamicResource SurfaceAltBrush}"
                       BorderBrush="{DynamicResource BorderSoftBrush}"
                       BorderThickness="1"
@@ -288,7 +284,6 @@
                 </StackPanel>
               </Border>
 
-              <!-- Zero-RAM Disk Action Log -->
               <Border Background="{DynamicResource SurfaceAltBrush}"
                       BorderBrush="{DynamicResource BorderSoftBrush}"
                       BorderThickness="1"
@@ -319,7 +314,6 @@
               </Border>
             </StackPanel>
 
-            <!-- PAGE 2: APPEARANCE -->
             <StackPanel Spacing="14" IsVisible="{Binding IsAppearancePage}">
               <Border Background="{DynamicResource SurfaceAltBrush}"
                       BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -426,9 +420,7 @@
               </Border>
             </StackPanel>
 
-            <!-- PAGE 3: PROFILES -->
             <StackPanel Spacing="14" IsVisible="{Binding IsProfilesPage}">
-              <!-- Profiles List -->
               <StackPanel Spacing="10" IsVisible="{Binding !IsEditingProfile}">
                 <TextBlock Text="Select a profile to change its picture, name, PIN, or delete it."
                            Classes="muted"
@@ -504,7 +496,6 @@
                 </ItemsControl>
               </StackPanel>
 
-              <!-- Selected Profile Editor -->
               <StackPanel Spacing="14" IsVisible="{Binding IsEditingProfile}">
                 <Button Classes="rem-soft"
                         Command="{Binding BackToProfilesListCommand}"
@@ -515,7 +506,6 @@
                   </StackPanel>
                 </Button>
 
-                <!-- Feedback Banner -->
                 <Border IsVisible="{Binding HasProfileFeedback}"
                         Background="{DynamicResource SurfaceAltBrush}"
                         BorderBrush="{DynamicResource BorderStrongBrush}"
@@ -528,7 +518,6 @@
                              TextWrapping="Wrap" />
                 </Border>
 
-                <!-- Avatar Section -->
                 <Border Background="{DynamicResource SurfaceAltBrush}"
                         BorderBrush="{DynamicResource BorderSoftBrush}"
                         BorderThickness="1"
@@ -571,7 +560,6 @@
                   </Grid>
                 </Border>
 
-                <!-- Name Section -->
                 <Border Background="{DynamicResource SurfaceAltBrush}"
                         BorderBrush="{DynamicResource BorderSoftBrush}"
                         BorderThickness="1"
@@ -592,7 +580,6 @@
                   </StackPanel>
                 </Border>
 
-                <!-- PIN / Security Section -->
                 <Border Background="{DynamicResource SurfaceAltBrush}"
                         BorderBrush="{DynamicResource BorderSoftBrush}"
                         BorderThickness="1"
@@ -624,7 +611,6 @@
                   </StackPanel>
                 </Border>
 
-                <!-- Delete Section -->
                 <Border Background="{DynamicResource DangerBgBrush}"
                         CornerRadius="{DynamicResource ControlCornerRadius}"
                         Padding="14,12">
@@ -661,7 +647,6 @@
               </StackPanel>
             </StackPanel>
 
-            <!-- PAGE 4: ASSETS -->
             <StackPanel Spacing="14" IsVisible="{Binding IsAssetsPage}">
               <Border Background="{DynamicResource SurfaceAltBrush}"
                       BorderBrush="{DynamicResource BorderSoftBrush}"

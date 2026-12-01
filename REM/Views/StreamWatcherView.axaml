@@ -11,7 +11,6 @@
 
   <Grid RowDefinitions="Auto,Auto,*,Auto" Background="{DynamicResource AppBackgroundBrush}">
 
-    <!-- Row 0: Hideable Top Module Status & Lifecycle Bar -->
     <Border Grid.Row="0"
             IsVisible="{Binding ShowModuleHeader}"
             Background="{DynamicResource SurfaceBrush}"
@@ -71,7 +70,6 @@
       </Grid>
     </Border>
 
-    <!-- Row 1: Top Browse Search Bar OR Watch Title & RAM Toggle Bar -->
     <Border Grid.Row="1"
             IsVisible="{Binding ShowTopBrowseOrWatchBar}"
             Background="{DynamicResource SurfaceBrush}"
@@ -80,7 +78,6 @@
             Padding="18,10">
       <StackPanel Spacing="8">
 
-        <!-- Browse Top Bar -->
         <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" IsVisible="{Binding !IsWatchMode}">
           <TextBox Grid.Column="0"
                    Classes="rem"
@@ -144,7 +141,6 @@
           </Button>
         </Grid>
 
-        <!-- Watch Mode Top Bar -->
         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto"
               IsVisible="{Binding IsWatchMode}"
               Background="Transparent">
@@ -173,9 +169,16 @@
             </StackPanel>
           </Button>
 
-          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center" Margin="0,0,12,0">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock Text="{Binding CurrentTitle}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="440" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center" Margin="0,0,10,0">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <TextBlock Text="{Binding CurrentTitle}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="320" VerticalAlignment="Center" />
+              <Border CornerRadius="{DynamicResource TabCornerRadius}" Background="{DynamicResource DangerBgBrush}" Padding="6,2" IsVisible="{Binding HasLiveUptime}">
+                <TextBlock Text="{Binding LiveUptimeText}" Foreground="{DynamicResource DangerFgBrush}" FontSize="10" FontWeight="SemiBold" />
+              </Border>
+              <Button Classes="rem-soft" Command="{Binding JumpToLiveCommand}" IsVisible="{Binding IsLiveStream}" Content="Jump to Live" Padding="7,2" FontSize="10" ToolTip.Tip="Resync stream to live edge" />
+              <Border CornerRadius="{DynamicResource TabCornerRadius}" Background="{DynamicResource SurfaceAltBrush}" Padding="6,2" IsVisible="{Binding ShowBufferingPill}">
+                <TextBlock Text="{Binding BufferingPillText}" Foreground="{DynamicResource PrimaryAccentBrush}" FontSize="10" FontWeight="SemiBold" />
+              </Border>
               <Button Classes="rem-icon"
                       Command="{Binding ToggleSaveCurrentYouTubeCommand}"
                       IsVisible="{Binding CanSaveCurrentYouTube}"
@@ -192,47 +195,84 @@
                             IsVisible="{Binding !IsCurrentYouTubeSaved}" />
                 </Grid>
               </Button>
+              <Button Classes="rem-soft" Command="{Binding UndoLastSponsorSkipCommand}" Content="{Binding SponsorSkipBannerText, StringFormat='{}{0} · Undo'}" IsVisible="{Binding HasSponsorSkipBanner}" Padding="6,2" FontSize="10" />
+              <Button Classes="rem-soft" Command="{Binding StartOverCurrentCommand}" Content="{Binding ResumeBannerText, StringFormat='{}{0} · Restart'}" IsVisible="{Binding HasResumeBanner}" Padding="6,2" FontSize="10" />
+              <Button Classes="rem-soft" Command="{Binding CancelSleepTimerCommand}" Content="{Binding SleepTimerBadge}" IsVisible="{Binding HasSleepTimer}" Padding="6,2" FontSize="10" />
             </StackPanel>
-            <TextBlock Text="{Binding CurrentChannelSubtitle}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="{Binding CurrentChannelSubtitle}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+              <TextBlock Text="{Binding CurrentChapterTitle, StringFormat='· {0}'}" Foreground="{DynamicResource PrimaryAccentBrush}" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="220" IsVisible="{Binding HasCurrentChapters}" />
+            </StackPanel>
           </StackPanel>
 
-          <!-- RAM-Saving Chat & Emote Toggles (shown on Twitch streams) -->
           <StackPanel Grid.Column="2"
                       Orientation="Horizontal"
                       Spacing="6"
                       VerticalAlignment="Center"
-                      Margin="0,0,8,0"
-                      IsVisible="{Binding IsCurrentSourceTwitch}">
-            <Button Classes="sidebar-tab"
-                    Classes.active="{Binding IsChatEnabled}"
-                    Command="{Binding ToggleChatEnabledCommand}"
-                    Padding="10,6"
-                    ToolTip.Tip="Toggle Twitch Chat panel (turns off WebSocket &amp; frees chat RAM)">
-              <StackPanel Orientation="Horizontal" Spacing="5">
-                <PathIcon Data="{x:Static svc:IconCatalog.Chat}" Width="13" Height="13" />
-                <TextBlock Text="{Binding ChatToggleLabel}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      Margin="0,0,8,0">
+            <Button Classes="rem-soft"
+                    Command="{Binding SwitchToAudioCommand}"
+                    IsEnabled="{Binding HasMedia}"
+                    Padding="8,5"
+                    ToolTip.Tip="Pop to Audio Streamer (lowest RAM, keeps position &amp; queue)">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <PathIcon Data="{x:Static svc:IconCatalog.AudioStreamer}" Width="12" Height="12" />
+                <TextBlock Text="Audio" FontSize="11" FontWeight="SemiBold" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="rem-soft"
+                    Command="{Binding SendToWatchPartyCommand}"
+                    IsEnabled="{Binding HasMedia}"
+                    Padding="8,5"
+                    ToolTip.Tip="Watch Together in Watch Party">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <PathIcon Data="{x:Static svc:IconCatalog.Users}" Width="12" Height="12" />
+                <TextBlock Text="Party" FontSize="11" FontWeight="SemiBold" />
               </StackPanel>
             </Button>
 
             <Button Classes="sidebar-tab"
-                    Classes.active="{Binding IsTwitchEmotesEnabled}"
-                    Command="{Binding ToggleTwitchEmotesCommand}"
-                    IsVisible="{Binding IsChatEnabled}"
-                    Content="{Binding TwitchEmotesLabel}"
-                    Padding="9,6"
-                    FontSize="11"
-                    FontWeight="SemiBold"
-                    ToolTip.Tip="Toggle official Twitch emotes on/off to save RAM" />
+                    Classes.active="{Binding IsQueueSidebarOpen}"
+                    Command="{Binding ToggleQueueSidebarCommand}"
+                    Padding="8,5"
+                    ToolTip.Tip="Toggle Queue Panel">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <PathIcon Data="{x:Static svc:IconCatalog.QueueList}" Width="12" Height="12" />
+                <TextBlock Text="{Binding QueueBadgeLabel}" FontSize="11" FontWeight="SemiBold" />
+              </StackPanel>
+            </Button>
 
-            <Button Classes="sidebar-tab"
-                    Classes.active="{Binding IsSevenTvEmotesEnabled}"
-                    Command="{Binding ToggleSevenTvEmotesCommand}"
-                    IsVisible="{Binding IsChatEnabled}"
-                    Content="{Binding SevenTvEmotesLabel}"
-                    Padding="9,6"
-                    FontSize="11"
-                    FontWeight="SemiBold"
-                    ToolTip.Tip="Toggle 7TV channel &amp; global emotes on/off to save RAM" />
+            <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding IsCurrentSourceTwitch}">
+              <Button Classes="sidebar-tab"
+                      Classes.active="{Binding IsChatEnabled}"
+                      Command="{Binding ToggleChatEnabledCommand}"
+                      Padding="9,5"
+                      ToolTip.Tip="Toggle Twitch Chat panel (turns off WebSocket &amp; frees chat RAM)">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <PathIcon Data="{x:Static svc:IconCatalog.Chat}" Width="12" Height="12" />
+                  <TextBlock Text="{Binding ChatToggleLabel}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button Classes="sidebar-tab"
+                      Classes.active="{Binding IsTwitchEmotesEnabled}"
+                      Command="{Binding ToggleTwitchEmotesCommand}"
+                      IsVisible="{Binding IsChatEnabled}"
+                      Content="{Binding TwitchEmotesLabel}"
+                      Padding="8,5"
+                      FontSize="10.5"
+                      FontWeight="SemiBold" />
+
+              <Button Classes="sidebar-tab"
+                      Classes.active="{Binding IsSevenTvEmotesEnabled}"
+                      Command="{Binding ToggleSevenTvEmotesCommand}"
+                      IsVisible="{Binding IsChatEnabled}"
+                      Content="{Binding SevenTvEmotesLabel}"
+                      Padding="8,5"
+                      FontSize="10.5"
+                      FontWeight="SemiBold" />
+            </StackPanel>
           </StackPanel>
 
           <Button Grid.Column="3"
@@ -264,14 +304,11 @@
       </StackPanel>
     </Border>
 
-    <!-- Row 2: Main Content (Browse Feeds OR Video Player + Chat Sidebar) -->
     <Grid Grid.Row="2">
 
-      <!-- BROWSE MODE -->
       <ScrollViewer IsVisible="{Binding !IsWatchMode}" HorizontalScrollBarVisibility="Disabled">
         <Grid Margin="20,16">
 
-          <!-- YOUTUBE DISCOVERY -->
           <StackPanel Spacing="14" IsVisible="{Binding IsYouTubeMode}">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
               <ScrollViewer Grid.Column="0"
@@ -356,7 +393,6 @@
               </Grid>
             </Border>
 
-            <!-- YouTube Search Results -->
             <StackPanel Spacing="12" IsVisible="{Binding HasSearchResults}">
               <Grid ColumnDefinitions="*,Auto,Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -411,6 +447,19 @@
                         Command="{Binding ClearSearchResultsCommand}"
                         Content="Back to Feed" />
               </Grid>
+
+              <Border Classes="rem-card"
+                      Padding="12"
+                      IsVisible="{Binding HasLoadedExternalPlaylist}">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                  <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock Text="{Binding LoadedExternalPlaylistTitle}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="YouTube Playlist detected — play all in Queue or save to Playlists." Classes="muted" FontSize="11" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Classes="rem-primary" Command="{Binding PlayAllLoadedPlaylistCommand}" Content="Play All in Queue" Margin="0,0,8,0" Padding="12,6" FontSize="12" />
+                  <Button Grid.Column="2" Classes="rem-soft" Command="{Binding ImportLoadedExternalPlaylistCommand}" Content="Import to Playlists" Padding="12,6" FontSize="12" />
+                </Grid>
+              </Border>
 
               <ScrollViewer HorizontalScrollBarVisibility="Auto"
                             VerticalScrollBarVisibility="Disabled"
@@ -490,6 +539,10 @@
                             Cursor="Hand">
                       <Button.ContextMenu>
                         <ContextMenu>
+                          <MenuItem Header="Play Next" Command="{Binding PlayNextCommand}" />
+                          <MenuItem Header="Add to Queue" Command="{Binding AddToQueueCommand}" />
+                          <MenuItem Header="Add to Playlist..." Command="{Binding AddToPlaylistCommand}" />
+                          <Separator />
                           <MenuItem Header="{Binding SaveMenuHeader}" Command="{Binding ToggleSaveCommand}" />
                           <MenuItem Header="Open Channel" Command="{Binding OpenChannelCommand}" />
                           <MenuItem Header="Download..." Command="{Binding DownloadCommand}" />
@@ -543,6 +596,15 @@
                                       VerticalAlignment="Bottom">
                                 <TextBlock Text="{Binding DurationDisplay}" Foreground="#FFFFFF" FontSize="10" FontWeight="SemiBold" />
                               </Border>
+                              <ProgressBar Minimum="0"
+                                           Maximum="100"
+                                           Value="{Binding WatchProgressPercent}"
+                                           IsVisible="{Binding HasWatchProgress}"
+                                           Height="3"
+                                           VerticalAlignment="Bottom"
+                                           IsHitTestVisible="False"
+                                           Background="#66000000"
+                                           Foreground="{DynamicResource PrimaryAccentBrush}" />
                             </Grid>
                           </Border>
                           <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MinHeight="34" />
@@ -564,8 +626,159 @@
                       Margin="0,4,0,8" />
             </StackPanel>
 
-            <!-- YouTube FYP / Subscriptions / Saved / History / Topic Feed -->
             <StackPanel Spacing="12" IsVisible="{Binding !HasSearchResults}">
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanPlaySavedList}">
+                <Button Classes="rem-primary" Command="{Binding PlayAllSavedCommand}" Padding="14,7">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <PathIcon Data="{x:Static svc:IconCatalog.Play}" Foreground="{DynamicResource TextOnAccentBrush}" Width="12" Height="12" />
+                    <TextBlock Text="Play All Saved" FontSize="12" FontWeight="SemiBold" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="rem-soft" Command="{Binding ShuffleSavedCommand}" Padding="14,7">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <PathIcon Data="{x:Static svc:IconCatalog.Shuffle}" Width="12" Height="12" />
+                    <TextBlock Text="Shuffle Saved" FontSize="12" FontWeight="SemiBold" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+
+              <StackPanel Spacing="12" IsVisible="{Binding IsPlaylistsTabSelected}">
+                <StackPanel Spacing="12" IsVisible="{Binding !HasOpenedPlaylist}">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="rem-primary" Command="{Binding TogglePlaylistCreateCommand}" Padding="12,7">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Data="{x:Static svc:IconCatalog.Plus}" Foreground="{DynamicResource TextOnAccentBrush}" Width="12" Height="12" />
+                        <TextBlock Text="New Playlist" FontSize="12" FontWeight="SemiBold" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="rem-soft" Command="{Binding TogglePlaylistImportCommand}" Padding="12,7" Content="Import YT Playlist URL" FontSize="12" />
+                  </StackPanel>
+
+                  <Border Classes="rem-card" Padding="12" IsVisible="{Binding IsPlaylistCreateOpen}">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                      <TextBox Grid.Column="0" Classes="rem" Watermark="Playlist name..." Text="{Binding NewPlaylistNameInput}" Margin="0,0,8,0">
+                        <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding CreatePlaylistCommand}" /></TextBox.KeyBindings>
+                      </TextBox>
+                      <Button Grid.Column="1" Classes="rem-primary" Command="{Binding CreatePlaylistCommand}" Content="Create" Margin="0,0,6,0" />
+                      <Button Grid.Column="2" Classes="rem-icon" Command="{Binding TogglePlaylistCreateCommand}"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="12" Height="12" /></Button>
+                    </Grid>
+                  </Border>
+
+                  <Border Classes="rem-card" Padding="12" IsVisible="{Binding IsPlaylistImportOpen}">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                      <TextBox Grid.Column="0" Classes="rem" Watermark="Paste https://www.youtube.com/playlist?list=... URL..." Text="{Binding ImportPlaylistUrlInput}" Margin="0,0,8,0">
+                        <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ImportYouTubePlaylistCommand}" /></TextBox.KeyBindings>
+                      </TextBox>
+                      <Button Grid.Column="1" Classes="rem-primary" Command="{Binding ImportYouTubePlaylistCommand}" Content="Import" IsEnabled="{Binding !IsBusy}" Margin="0,0,6,0" />
+                      <Button Grid.Column="2" Classes="rem-icon" Command="{Binding TogglePlaylistImportCommand}"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="12" Height="12" /></Button>
+                    </Grid>
+                  </Border>
+
+                  <Border Classes="rem-card" Padding="12" IsVisible="{Binding IsPlaylistRenameOpen}">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                      <TextBox Grid.Column="0" Classes="rem" Watermark="New playlist name..." Text="{Binding RenamePlaylistInput}" Margin="0,0,8,0">
+                        <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmRenamePlaylistCommand}" /></TextBox.KeyBindings>
+                      </TextBox>
+                      <Button Grid.Column="1" Classes="rem-primary" Command="{Binding ConfirmRenamePlaylistCommand}" Content="Save Name" Margin="0,0,6,0" />
+                      <Button Grid.Column="2" Classes="rem-icon" Command="{Binding CancelRenamePlaylistCommand}"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="12" Height="12" /></Button>
+                    </Grid>
+                  </Border>
+
+                  <ItemsControl ItemsSource="{Binding Playlists}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="models:MediaPlaylistCardViewModel">
+                        <Button Command="{Binding OpenCommand}" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,12,12" Cursor="Hand">
+                          <Button.ContextMenu>
+                            <ContextMenu>
+                              <MenuItem Header="Open" Command="{Binding OpenCommand}" />
+                              <MenuItem Header="Play All" Command="{Binding PlayAllCommand}" />
+                              <MenuItem Header="Shuffle Play" Command="{Binding ShufflePlayCommand}" />
+                              <Separator />
+                              <MenuItem Header="Rename..." Command="{Binding RenameCommand}" />
+                              <MenuItem Header="Delete" Command="{Binding DeleteCommand}" />
+                            </ContextMenu>
+                          </Button.ContextMenu>
+                          <Border Classes="rem-card" Width="232" Padding="12">
+                            <StackPanel Spacing="8">
+                              <Border CornerRadius="{DynamicResource TabCornerRadius}" Background="{DynamicResource SurfaceAltBrush}" ClipToBounds="True" Height="112">
+                                <Grid>
+                                  <Image Source="{Binding CoverBitmap}" Stretch="UniformToFill" IsVisible="{Binding HasCover}" />
+                                  <PathIcon Data="{x:Static svc:IconCatalog.QueueList}" Foreground="{DynamicResource TextMutedBrush}" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasCover}" />
+                                </Grid>
+                              </Border>
+                              <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                              <Grid ColumnDefinitions="*,Auto,Auto">
+                                <TextBlock Grid.Column="0" Text="{Binding Summary}" Classes="muted" FontSize="11" VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Classes="rem-icon" Command="{Binding PlayAllCommand}" ToolTip.Tip="Play All" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.Play}" Width="12" Height="12" /></Button>
+                                <Button Grid.Column="2" Classes="rem-icon" Command="{Binding ShufflePlayCommand}" ToolTip.Tip="Shuffle" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.Shuffle}" Width="12" Height="12" /></Button>
+                              </Grid>
+                            </StackPanel>
+                          </Border>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+
+                <StackPanel Spacing="10" IsVisible="{Binding HasOpenedPlaylist}">
+                  <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                    <Button Grid.Column="0" Classes="rem-soft" Command="{Binding CloseOpenedPlaylistCommand}" Margin="0,0,10,0" Padding="10,6">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <PathIcon Data="{x:Static svc:IconCatalog.ChevronLeft}" Width="12" Height="12" />
+                        <TextBlock Text="Playlists" FontSize="12" />
+                      </StackPanel>
+                    </Button>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                      <TextBlock Text="{Binding OpenedPlaylistTitle}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding OpenedPlaylistSummary}" Classes="muted" FontSize="11" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Classes="rem-primary" Command="{Binding PlayOpenedPlaylistCommand}" Content="Play All" Padding="12,6" FontSize="12" Margin="0,0,6,0" />
+                    <Button Grid.Column="3" Classes="rem-soft" Command="{Binding ShuffleOpenedPlaylistCommand}" Content="Shuffle" Padding="12,6" FontSize="12" Margin="0,0,6,0" />
+                    <Button Grid.Column="4" Classes="rem-soft" Command="{Binding AddOpenedPlaylistToQueueCommand}" Content="+ Queue" Padding="12,6" FontSize="12" />
+                  </Grid>
+
+                  <TextBox Classes="rem" Watermark="Filter videos inside playlist..." Text="{Binding PlaylistFilterQuery}" />
+
+                  <ItemsControl ItemsSource="{Binding OpenedPlaylistItems}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="models:MediaPlaylistItemRowViewModel">
+                        <Border Classes="rem-card" Padding="10,8" Margin="0,0,0,6">
+                          <Grid ColumnDefinitions="32,*,Auto,Auto,Auto,Auto,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding IndexDisplay}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Command="{Binding PlayFromHereCommand}" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Left" Cursor="Hand">
+                              <StackPanel>
+                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Channel}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                            </Button>
+                            <TextBlock Grid.Column="2" Text="{Binding DurationDisplay}" Classes="muted" FontSize="11" VerticalAlignment="Center" Margin="8,0" />
+                            <Button Grid.Column="3" Classes="rem-icon" Command="{Binding AddToQueueCommand}" ToolTip.Tip="Add to Queue" Padding="5"><PathIcon Data="{x:Static svc:IconCatalog.QueueList}" Width="12" Height="12" /></Button>
+                            <Button Grid.Column="4" Classes="rem-icon" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" Padding="5"><PathIcon Data="{x:Static svc:IconCatalog.ChevronUp}" Width="12" Height="12" /></Button>
+                            <Button Grid.Column="5" Classes="rem-icon" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" Padding="5"><PathIcon Data="{x:Static svc:IconCatalog.ChevronDown}" Width="12" Height="12" /></Button>
+                            <Button Grid.Column="6" Classes="rem-icon" Command="{Binding RemoveCommand}" Padding="5"><PathIcon Data="{x:Static svc:IconCatalog.Trash}" Width="12" Height="12" /></Button>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </StackPanel>
+
+              <ItemsControl ItemsSource="{Binding SkeletonCards}" IsVisible="{Binding IsFeedLoading}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="models:SkeletonCardPlaceholder">
+                    <Border Classes="rem-card" Width="248" Padding="12" Margin="0,0,12,12" Opacity="0.65">
+                      <StackPanel Spacing="9">
+                        <Border CornerRadius="{DynamicResource TabCornerRadius}" Background="{DynamicResource SurfaceAltBrush}" Height="124" />
+                        <Border CornerRadius="4" Background="{DynamicResource SurfaceAltBrush}" Height="14" Width="200" HorizontalAlignment="Left" />
+                        <Border CornerRadius="4" Background="{DynamicResource SurfaceAltBrush}" Height="11" Width="130" HorizontalAlignment="Left" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
               <Border Classes="rem-card" Padding="18" IsVisible="{Binding ShowYouTubeBrowserPrompt}">
                 <Grid ColumnDefinitions="*,Auto">
                   <StackPanel Spacing="4" Margin="0,0,12,0">
@@ -599,6 +812,10 @@
                             Cursor="Hand">
                       <Button.ContextMenu>
                         <ContextMenu>
+                          <MenuItem Header="Play Next" Command="{Binding PlayNextCommand}" />
+                          <MenuItem Header="Add to Queue" Command="{Binding AddToQueueCommand}" />
+                          <MenuItem Header="Add to Playlist..." Command="{Binding AddToPlaylistCommand}" />
+                          <Separator />
                           <MenuItem Header="{Binding SaveMenuHeader}" Command="{Binding ToggleSaveCommand}" />
                           <MenuItem Header="Open Channel" Command="{Binding OpenChannelCommand}" />
                           <MenuItem Header="Remove from History" Command="{Binding RemoveFromHistoryCommand}" IsVisible="{Binding ShowRemoveFromHistory}" />
@@ -653,6 +870,15 @@
                                       VerticalAlignment="Bottom">
                                 <TextBlock Text="{Binding DurationDisplay}" Foreground="#FFFFFF" FontSize="10" FontWeight="SemiBold" />
                               </Border>
+                              <ProgressBar Minimum="0"
+                                           Maximum="100"
+                                           Value="{Binding WatchProgressPercent}"
+                                           IsVisible="{Binding HasWatchProgress}"
+                                           Height="3"
+                                           VerticalAlignment="Bottom"
+                                           IsHitTestVisible="False"
+                                           Background="#66000000"
+                                           Foreground="{DynamicResource PrimaryAccentBrush}" />
                             </Grid>
                           </Border>
                           <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MinHeight="34" />
@@ -675,7 +901,6 @@
             </StackPanel>
           </StackPanel>
 
-          <!-- TWITCH DISCOVERY -->
           <StackPanel Spacing="12" IsVisible="{Binding IsTwitchMode}">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto">
               <ScrollViewer Grid.Column="0"
@@ -804,6 +1029,12 @@
                           Padding="0"
                           Margin="0,0,12,12"
                           Cursor="Hand">
+                    <Button.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="Play Next" Command="{Binding PlayNextCommand}" />
+                        <MenuItem Header="Add to Queue" Command="{Binding AddToQueueCommand}" />
+                      </ContextMenu>
+                    </Button.ContextMenu>
                     <Border Classes="rem-card" Width="264" Padding="14">
                       <StackPanel Spacing="8">
                         <Border CornerRadius="{DynamicResource TabCornerRadius}"
@@ -842,128 +1073,220 @@
         </Grid>
       </ScrollViewer>
 
-      <!-- WATCH MODE: Dedicated Hardware VideoView + Sibling Collapsible Twitch Chat Sidebar (Zero Overlays on VideoView!) -->
-      <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsWatchMode}">
+      <Border IsVisible="{Binding IsAddToPlaylistPickerOpen}"
+              Background="#A6000000"
+              Padding="24">
+        <Border Classes="rem-modal" Width="400" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="18">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                <TextBlock Text="Add to Playlist" FontSize="15" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding AddToPlaylistItemTitle}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="rem-icon" Command="{Binding CancelAddToPlaylistCommand}"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="13" Height="13" /></Button>
+            </Grid>
 
-        <!-- Column 0: VideoView Surface Only -->
-        <Border Grid.Column="0" Background="#000000" ClipToBounds="True">
-          <vlc:VideoView x:Name="VlcVideoView"
-                         HorizontalAlignment="Stretch"
-                         VerticalAlignment="Stretch" />
-        </Border>
-
-        <!-- Column 1: Collapsible Live Twitch Chat Sidebar -->
-        <Border Grid.Column="1"
-                Width="336"
-                IsVisible="{Binding ShowChatSidebar}"
-                Background="{DynamicResource SurfaceBrush}"
-                BorderBrush="{DynamicResource BorderSoftBrush}"
-                BorderThickness="1,0,0,0">
-          <Grid RowDefinitions="Auto,*,Auto,Auto">
-
-            <!-- Chat Header -->
-            <Border Grid.Row="0"
-                    BorderBrush="{DynamicResource BorderSoftBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="12,9">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center" Margin="0,0,8,0">
-                  <TextBlock Text="Stream Chat" FontSize="13" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding ChatStatusText}" Classes="muted" FontSize="10.5" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-                <Button Grid.Column="1"
-                        Classes="rem-icon"
-                        Command="{Binding ToggleChatEnabledCommand}"
-                        Padding="5"
-                        ToolTip.Tip="Close Chat &amp; free chat/emote RAM">
-                  <PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="12" Height="12" />
-                </Button>
-              </Grid>
-            </Border>
-
-            <!-- Chat Feed -->
-            <ScrollViewer Grid.Row="1"
-                          x:Name="ChatScrollViewer"
-                          HorizontalScrollBarVisibility="Disabled">
-              <ItemsControl ItemsSource="{Binding ChatMessages}" Margin="10,6">
+            <ScrollViewer MaxHeight="200">
+              <ItemsControl ItemsSource="{Binding AddToPlaylistChoices}">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="models:TwitchChatMessage">
-                    <controls:ChatMessageTextBlock Message="{Binding}" Margin="0,3" />
+                  <DataTemplate DataType="models:MediaPlaylistPickerRowViewModel">
+                    <Button Classes="rem-soft" Command="{Binding PickCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,6" Padding="10,8">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Text="{Binding Summary}" Classes="muted" FontSize="11" />
+                      </Grid>
+                    </Button>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
 
-            <!-- Resume Auto-Scroll Bar (own row, zero overlap) -->
-            <Button Grid.Row="2"
-                    Classes="rem-soft"
-                    IsVisible="{Binding IsChatAutoScrollPaused}"
-                    Click="OnJumpToLatestChatClick"
-                    Content="Chat paused · Jump to latest"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Center"
-                    Margin="10,4,10,4"
-                    Padding="8,5"
-                    FontSize="11" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox Grid.Column="0" Classes="rem" Watermark="Or create new playlist..." Text="{Binding QuickNewPlaylistName}" Margin="0,0,8,0">
+                <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding CreateAndAddToPlaylistCommand}" /></TextBox.KeyBindings>
+              </TextBox>
+              <Button Grid.Column="1" Classes="rem-primary" Command="{Binding CreateAndAddToPlaylistCommand}" Content="Create &amp; Add" />
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Border>
 
-            <!-- Chat Input / Reconnect Footer -->
-            <Border Grid.Row="3"
-                    BorderBrush="{DynamicResource BorderSoftBrush}"
-                    BorderThickness="0,1,0,0"
-                    Padding="10,9">
-              <StackPanel Spacing="6">
-                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !CanSendChat}">
-                  <TextBlock Grid.Column="0"
-                             Text="Read-only chat · Connect Twitch to send."
-                             Classes="muted"
-                             FontSize="11"
-                             TextWrapping="Wrap"
-                             VerticalAlignment="Center"
-                             Margin="0,0,8,0" />
-                  <Button Grid.Column="1"
-                          Classes="rem-primary"
-                          Command="{Binding ReconnectTwitchForChatCommand}"
-                          IsEnabled="{Binding !IsReconnectingTwitch}"
-                          Content="Connect"
-                          Padding="10,6"
-                          FontSize="11"
-                          VerticalAlignment="Center" />
-                </Grid>
+      <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsWatchMode}">
 
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBox x:Name="ChatInputBox"
-                           Grid.Column="0"
-                           Classes="rem"
-                           Watermark="{Binding ChatInputWatermark}"
-                           Text="{Binding ChatInputText}"
-                           IsEnabled="{Binding CanSendChat}"
-                           MaxLength="500"
-                           Padding="10,7"
-                           FontSize="12"
-                           Margin="0,0,6,0">
-                    <TextBox.KeyBindings>
-                      <KeyBinding Gesture="Enter" Command="{Binding SendChatMessageCommand}" />
-                    </TextBox.KeyBindings>
-                  </TextBox>
-                  <Button Grid.Column="1"
-                          Classes="rem-primary"
-                          Command="{Binding SendChatMessageCommand}"
-                          IsEnabled="{Binding CanSendChat}"
-                          Content="Send"
-                          Padding="12,7"
-                          FontSize="12" />
-                </Grid>
+        <Grid Grid.Column="0">
+          <!-- Win32 HWND airspace: DO NOT put any Avalonia controls inside or over this border while ShowVideoSurface is true -->
+          <Border Background="#000000" ClipToBounds="True" IsVisible="{Binding ShowVideoSurface}">
+            <vlc:VideoView x:Name="VlcVideoView"
+                           HorizontalAlignment="Stretch"
+                           VerticalAlignment="Stretch" />
+          </Border>
+
+          <Border Background="{DynamicResource AppBackgroundBrush}"
+                  IsVisible="{Binding ShowWatchLoadingScreen}"
+                  Padding="32">
+            <Grid>
+              <Image Source="{Binding LoadingThumbnailBitmap}"
+                     Stretch="UniformToFill"
+                     Opacity="0.18"
+                     IsVisible="{Binding HasLoadingThumbnail}" />
+              <Border Classes="rem-modal"
+                      Width="440"
+                      VerticalAlignment="Center"
+                      HorizontalAlignment="Center"
+                      Padding="24">
+                <StackPanel Spacing="14">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <PathIcon Data="{x:Static svc:IconCatalog.StreamWatch}"
+                              Foreground="{DynamicResource PrimaryAccentBrush}"
+                              Width="20" Height="20" />
+                    <TextBlock Text="Preparing Stream" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="{Binding CurrentTitle}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" />
+                    <TextBlock Text="{Binding CurrentChannelSubtitle}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <ProgressBar IsIndeterminate="True" Height="4" Foreground="{DynamicResource PrimaryAccentBrush}" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding LoadingStageText}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Classes="rem-soft" Command="{Binding CancelMediaLoadCommand}" Content="Cancel" Padding="12,6" FontSize="12" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </Border>
+
+          <Border Background="{DynamicResource AppBackgroundBrush}"
+                  IsVisible="{Binding ShowAudioOnlyStage}"
+                  Padding="32">
+            <Border Classes="rem-modal" Width="420" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
+              <StackPanel Spacing="14" HorizontalAlignment="Center">
+                <PathIcon Data="{x:Static svc:IconCatalog.AudioStreamer}" Foreground="{DynamicResource PrimaryAccentBrush}" Width="36" Height="36" HorizontalAlignment="Center" />
+                <TextBlock Text="Audio-Only Mode Active" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding CurrentTitle}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" MaxLines="2" />
+                <TextBlock Text="Video decoder disabled to save RAM &amp; bandwidth." Classes="muted" FontSize="12" TextAlignment="Center" />
+                <Button Classes="rem-primary" Command="{Binding SwitchBackToVideoQualityCommand}" Content="Switch Back to Video" HorizontalAlignment="Center" Padding="14,7" />
               </StackPanel>
             </Border>
+          </Border>
+        </Grid>
+
+        <Border Grid.Column="1"
+                Width="340"
+                IsVisible="{Binding ShowWatchSidebar}"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderSoftBrush}"
+                BorderThickness="1,0,0,0">
+          <Grid RowDefinitions="Auto,*">
+            <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" Padding="10,8">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                  <Button Classes="sidebar-tab"
+                          Classes.active="{Binding IsChatTabSelected}"
+                          Command="{Binding SelectSidebarTabCommand}"
+                          CommandParameter="Chat"
+                          IsVisible="{Binding IsCurrentSourceTwitch}"
+                          Padding="10,6">
+                    <TextBlock Text="Chat" FontSize="12" FontWeight="SemiBold" />
+                  </Button>
+                  <Button Classes="sidebar-tab"
+                          Classes.active="{Binding IsQueueTabSelected}"
+                          Command="{Binding SelectSidebarTabCommand}"
+                          CommandParameter="Queue"
+                          Padding="10,6">
+                    <TextBlock Text="{Binding QueueBadgeLabel}" FontSize="12" FontWeight="SemiBold" />
+                  </Button>
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Classes="rem-icon"
+                        Command="{Binding ToggleQueueSidebarCommand}"
+                        IsVisible="{Binding IsQueueTabSelected}"
+                        Padding="5"
+                        ToolTip.Tip="Close Queue panel">
+                  <PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="12" Height="12" />
+                </Button>
+              </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding IsShowingChatInSidebar}">
+              <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" Padding="12,6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0" Text="{Binding ChatStatusText}" Classes="muted" FontSize="10.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="rem-icon" Command="{Binding ToggleChatEnabledCommand}" Padding="4" ToolTip.Tip="Close Chat &amp; free emote RAM"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="11" Height="11" /></Button>
+                </Grid>
+              </Border>
+
+              <ScrollViewer Grid.Row="1" x:Name="ChatScrollViewer" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding ChatMessages}" Margin="10,6">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="models:TwitchChatMessage">
+                      <controls:ChatMessageTextBlock Message="{Binding}" Margin="0,3" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+
+              <Button Grid.Row="2" Classes="rem-soft" IsVisible="{Binding IsChatAutoScrollPaused}" Click="OnJumpToLatestChatClick" Content="Chat paused · Jump to latest" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="10,4" Padding="8,5" FontSize="11" />
+
+              <Border Grid.Row="3" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Padding="10,9">
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !CanSendChat}">
+                    <TextBlock Grid.Column="0" Text="Read-only chat · Connect Twitch to send." Classes="muted" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <Button Grid.Column="1" Classes="rem-primary" Command="{Binding ReconnectTwitchForChatCommand}" IsEnabled="{Binding !IsReconnectingTwitch}" Content="Connect" Padding="10,6" FontSize="11" VerticalAlignment="Center" />
+                  </Grid>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBox x:Name="ChatInputBox" Grid.Column="0" Classes="rem" Watermark="{Binding ChatInputWatermark}" Text="{Binding ChatInputText}" IsEnabled="{Binding CanSendChat}" MaxLength="500" Padding="10,7" FontSize="12" Margin="0,0,6,0">
+                      <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding SendChatMessageCommand}" /></TextBox.KeyBindings>
+                    </TextBox>
+                    <Button Grid.Column="1" Classes="rem-primary" Command="{Binding SendChatMessageCommand}" IsEnabled="{Binding CanSendChat}" Content="Send" Padding="12,7" FontSize="12" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </Grid>
+
+            <Grid Grid.Row="1" RowDefinitions="*,Auto" IsVisible="{Binding IsShowingQueueInSidebar}">
+              <ScrollViewer Grid.Row="0" Padding="10">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Queue is empty. Play Next or Add to Queue from any card."
+                             Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="6,12"
+                             IsVisible="{Binding !HasQueueItems}" />
+                  <ItemsControl ItemsSource="{Binding QueueItems}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="models:QueuedMediaRowViewModel">
+                        <Border Classes="rem-card" Padding="8,7" Margin="0,0,0,5">
+                          <Grid ColumnDefinitions="24,*,Auto,Auto,Auto,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding IndexDisplay}" Classes="muted" FontSize="11" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Command="{Binding PlayCommand}" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Left" Cursor="Hand">
+                              <StackPanel>
+                                <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Channel}" Classes="muted" FontSize="10.5" TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                            </Button>
+                            <TextBlock Grid.Column="2" Text="{Binding DurationDisplay}" Classes="muted" FontSize="10.5" VerticalAlignment="Center" Margin="6,0" />
+                            <Button Grid.Column="3" Classes="rem-icon" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.ChevronUp}" Width="11" Height="11" /></Button>
+                            <Button Grid.Column="4" Classes="rem-icon" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.ChevronDown}" Width="11" Height="11" /></Button>
+                            <Button Grid.Column="5" Classes="rem-icon" Command="{Binding RemoveCommand}" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="11" Height="11" /></Button>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </ScrollViewer>
+
+              <Border Grid.Row="1" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Padding="10">
+                <Grid ColumnDefinitions="*,*">
+                  <Button Grid.Column="0" Classes="rem-soft" Command="{Binding ClearUpNextCommand}" Content="Clear Up Next" HorizontalAlignment="Stretch" Margin="0,0,4,0" FontSize="11" />
+                  <Button Grid.Column="1" Classes="rem-primary" Command="{Binding SaveQueueAsPlaylistCommand}" Content="Save Playlist" HorizontalAlignment="Stretch" Margin="4,0,0,0" FontSize="11" />
+                </Grid>
+              </Border>
+            </Grid>
           </Grid>
         </Border>
       </Grid>
     </Grid>
 
-    <!-- Row 3: Watch Control Bar (Auto-Hides) OR Browse Mini Now-Playing Bar -->
     <Grid Grid.Row="3">
 
-      <!-- Watch Mode Auto-Hiding Bottom Control Bar -->
       <Border x:Name="BottomControlBar"
               IsVisible="{Binding ShowWatchBottomBar}"
               Background="{DynamicResource SurfaceBrush}"
@@ -985,7 +1308,6 @@
         </Border.ContextMenu>
         <StackPanel Spacing="6">
 
-          <!-- Title + Tools + Status Toast -->
           <Grid ColumnDefinitions="*,Auto,Auto">
             <TextBlock Grid.Column="0"
                        Text="{Binding CurrentTitle}"
@@ -1032,7 +1354,6 @@
             </Border>
           </Grid>
 
-          <!-- Seek Bar (YouTube / VODs only; hidden for Twitch Live) -->
           <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding CanSeek}">
             <TextBlock Grid.Column="0" Text="{Binding PositionDisplay}" Classes="muted" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,0" />
             <Slider Grid.Column="1"
@@ -1044,9 +1365,15 @@
             <TextBlock Grid.Column="2" Text="{Binding DurationDisplay}" Classes="muted" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0" />
           </Grid>
 
-          <!-- Transport + Volume + Quality + Speed + Chat + Fullscreen + Headless + Kill -->
           <Grid ColumnDefinitions="Auto,*,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Button Classes="rem-icon"
+                      Command="{Binding PlayPreviousCommand}"
+                      IsEnabled="{Binding HasMedia}"
+                      ToolTip.Tip="Previous / Restart">
+                <PathIcon Data="{x:Static svc:IconCatalog.SkipPrev}" Width="14" Height="14" />
+              </Button>
+
               <Button Classes="rem-soft"
                       Command="{Binding SeekBack10Command}"
                       IsVisible="{Binding CanSeek}"
@@ -1074,6 +1401,29 @@
                       Padding="7,4"
                       FontSize="11"
                       ToolTip.Tip="Seek Forward 10s" />
+
+              <Button Classes="rem-icon"
+                      Command="{Binding PlayNextCommand}"
+                      IsEnabled="{Binding HasNextTrack}"
+                      ToolTip.Tip="Next in Queue">
+                <PathIcon Data="{x:Static svc:IconCatalog.SkipNext}" Width="14" Height="14" />
+              </Button>
+
+              <Button Classes="sidebar-tab"
+                      Classes.active="{Binding IsQueueShuffled}"
+                      Command="{Binding ToggleShuffleCommand}"
+                      Padding="6"
+                      ToolTip.Tip="Shuffle Queue">
+                <PathIcon Data="{x:Static svc:IconCatalog.Shuffle}" Width="13" Height="13" />
+              </Button>
+
+              <Button Classes="sidebar-tab"
+                      Classes.active="{Binding IsRepeatActive}"
+                      Command="{Binding CycleRepeatModeCommand}"
+                      Padding="6"
+                      ToolTip.Tip="{Binding RepeatLabel}">
+                <PathIcon Data="{x:Static svc:IconCatalog.Repeat}" Width="13" Height="13" />
+              </Button>
 
               <Button Classes="rem-icon"
                       Command="{Binding ToggleLoopCommand}"
@@ -1149,6 +1499,74 @@
                 </ComboBox.ItemTemplate>
               </ComboBox>
 
+              <Button Classes="rem-soft"
+                      IsVisible="{Binding HasCurrentChapters}"
+                      Content="Chapters"
+                      Padding="8,5"
+                      FontSize="11">
+                <Button.Flyout>
+                  <Flyout>
+                    <ScrollViewer MaxHeight="260" Width="260">
+                      <ItemsControl ItemsSource="{Binding CurrentChapters}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate DataType="models:MediaChapterRowViewModel">
+                            <Button Classes="rem-soft" Command="{Binding JumpCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,4" Padding="8,5">
+                              <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding StartDisplay}" Foreground="{DynamicResource PrimaryAccentBrush}" FontSize="11" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Title}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
+
+              <Button Classes="rem-soft"
+                      IsVisible="{Binding HasAvailableSubtitles}"
+                      Padding="8,5"
+                      FontSize="11"
+                      ToolTip.Tip="YouTube Captions / Subtitles">
+                <Button.Flyout>
+                  <Flyout>
+                    <ScrollViewer MaxHeight="240" Width="220">
+                      <ItemsControl ItemsSource="{Binding AvailableSubtitles}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate DataType="models:MediaSubtitleOptionViewModel">
+                            <Button Classes="rem-soft" Command="{Binding SelectCommand}" Content="{Binding Label}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,4" Padding="8,5" FontSize="11" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </Flyout>
+                </Button.Flyout>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Data="{x:Static svc:IconCatalog.Subtitles}" Width="12" Height="12" />
+                  <TextBlock Text="{Binding ActiveSubtitleLabel}" FontSize="11" FontWeight="SemiBold" />
+                </StackPanel>
+              </Button>
+
+              <Button Classes="sidebar-tab" Classes.active="{Binding HasSleepTimer}" Padding="7,5" ToolTip.Tip="Sleep Timer">
+                <Button.Flyout>
+                  <Flyout>
+                    <StackPanel Spacing="6" Width="210" Margin="4">
+                      <TextBlock Text="Sleep Timer (5s fade out)" FontSize="12" FontWeight="SemiBold" />
+                      <CheckBox IsChecked="{Binding SleepTimerKillEngine, Mode=TwoWay}" Content="Kill LibVLC when timer ends" FontSize="11" />
+                      <ItemsControl ItemsSource="{Binding SleepTimerRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate DataType="models:SleepTimerRowViewModel">
+                            <Button Classes="rem-soft" Command="{Binding SelectCommand}" Content="{Binding Label}" HorizontalAlignment="Stretch" Margin="0,0,0,4" Padding="8,5" FontSize="11" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+                <PathIcon Data="{x:Static svc:IconCatalog.Clock}" Width="13" Height="13" />
+              </Button>
+
               <Button Classes="sidebar-tab"
                       Classes.active="{Binding IsChatEnabled}"
                       Command="{Binding ToggleChatEnabledCommand}"
@@ -1159,6 +1577,14 @@
                   <PathIcon Data="{x:Static svc:IconCatalog.Chat}" Width="13" Height="13" />
                   <TextBlock Text="Chat" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </StackPanel>
+              </Button>
+
+              <Button Classes="sidebar-tab"
+                      Classes.active="{Binding IsQueueSidebarOpen}"
+                      Command="{Binding ToggleQueueSidebarCommand}"
+                      Padding="8,5"
+                      ToolTip.Tip="Toggle Queue Sidebar">
+                <PathIcon Data="{x:Static svc:IconCatalog.QueueList}" Width="13" Height="13" />
               </Button>
             </StackPanel>
 
@@ -1188,7 +1614,6 @@
         </StackPanel>
       </Border>
 
-      <!-- Browse Mode Mini Now-Playing Bar -->
       <Border IsVisible="{Binding ShowBrowseMiniPlayer}"
               Background="{DynamicResource SurfaceBrush}"
               BorderBrush="{DynamicResource BorderSoftBrush}"

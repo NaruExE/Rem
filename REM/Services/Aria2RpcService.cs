@@ -8,15 +8,15 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Lazy-loaded JSON-RPC 2.0 client for aria2c.exe using plain HttpClient.
-/// Never starts aria2c.exe until a direct/magnet download is actually queued.
-/// </summary>
 public sealed class Aria2RpcService : IDisposable
 {
     private const int RpcPort = 6800;
     private const string Aria2WindowsZipUrl =
         "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip";
+    private const string ExpectedAria2ZipSha256 =
+        "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288";
+    private const string ExpectedAria2ExeSha256 =
+        "be2099c214f63a3cb4954b09a0becd6e2e34660b886d4c898d260febfe9d70c2";
     private static readonly Uri RpcEndpoint = new($"http://127.0.0.1:{RpcPort}/jsonrpc");
     private static readonly SemaphoreSlim Aria2DownloadGate = new(1, 1);
 
@@ -139,6 +139,12 @@ public sealed class Aria2RpcService : IDisposable
                     await remoteStream.CopyToAsync(localStream, cancellationToken).ConfigureAwait(false);
                 }
 
+                var (zipOk, _, zipErr) = ToolIntegrityHelper.ValidateFileSha256(tempZip, ExpectedAria2ZipSha256, minBytes: 500_000);
+                if (!zipOk)
+                {
+                    throw new InvalidOperationException($"Downloaded aria2 archive failed SHA-256 verification: {zipErr}");
+                }
+
                 var targetPath = Path.Combine(ManagedToolsDirectory, "aria2c.exe");
                 await Task.Run(() =>
                 {
@@ -152,7 +158,9 @@ public sealed class Aria2RpcService : IDisposable
 
                         var stagePath = targetPath + ".tmp";
                         entry.ExtractToFile(stagePath, overwrite: true);
-                        var (valid, sha, err) = ToolIntegrityHelper.ValidateExecutableAndHash(stagePath);
+                        var (valid, sha, err) = ToolIntegrityHelper.ValidateExecutableAndHash(
+                            stagePath,
+                            expectedSha256Hex: ExpectedAria2ExeSha256);
                         if (!valid)
                         {
                             try { File.Delete(stagePath); } catch { }

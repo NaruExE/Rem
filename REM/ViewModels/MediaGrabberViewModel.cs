@@ -328,7 +328,6 @@ public sealed partial class MediaGrabberViewModel : ObservableObject, IDisposabl
 
     public bool HasStatusNotice => !string.IsNullOrWhiteSpace(StatusNotice);
 
-    // Settings Modal
     [ObservableProperty]
     private bool _isSettingsOpen;
 

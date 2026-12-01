@@ -3,9 +3,6 @@ using System.Net.Http;
 
 namespace REM.Services;
 
-/// <summary>
-/// Tracks total bytes downloaded by REM (HTTP APIs, thumbnails, yt-dlp output, LibVLC streams, and Soloist).
-/// </summary>
 public static class BandwidthMonitor
 {
     private static long _trackedBytes;
@@ -54,7 +51,6 @@ public static class BandwidthMonitor
             }
             catch
             {
-                // Ignore provider errors during teardown.
             }
         }
 
@@ -143,7 +139,7 @@ public sealed class BandwidthCountingHandler : DelegatingHandler
 
     protected override void Dispose(bool disposing)
     {
-        // Do not dispose SharedHandler when individual HttpClients are disposed.
+        // intentionally a no-op so shared SocketsHttpHandler survives short-lived HttpClient usings
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -170,11 +166,9 @@ public sealed class BandwidthCountingHandler : DelegatingHandler
             }
             catch
             {
-                // Ignore buffering errors on aborted/streaming responses.
             }
         }
 
         return response;
     }
 }
-

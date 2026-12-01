@@ -3,10 +3,7 @@ using NAudio.CoreAudioApi.Interfaces;
 
 namespace REM.Services;
 
-/// <summary>
-/// Watches Windows default audio output device changes via NAudio MMDeviceEnumerator
-/// with a 700ms debounce so Spotify Soloist can restart cleanly on the new headset/speaker.
-/// </summary>
+// IMMNotificationClient COM callback so yanking headphones out doesn't mute vlc until restart
 public sealed class AudioDeviceChangeWatcher : IMMNotificationClient, IDisposable
 {
     private MMDeviceEnumerator? _enumerator;

@@ -1,15 +1,12 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- Typography -->
   <FontFamily x:Key="ThemeFontFamily">avares://REM/Assets/Fonts#Nunito, Segoe UI Variable, Segoe UI, sans-serif</FontFamily>
 
-  <!-- Radii -->
   <CornerRadius x:Key="CardCornerRadius">12</CornerRadius>
   <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
   <CornerRadius x:Key="TabCornerRadius">7</CornerRadius>
   <CornerRadius x:Key="PillCornerRadius">999</CornerRadius>
 
-  <!-- Core Palette: Matcha Cream -->
   <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F4F6F0" />
   <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#EBF0E6" />
   <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
@@ -28,7 +25,6 @@
   <SolidColorBrush x:Key="TextSecondaryBrush" Color="#637367" />
   <SolidColorBrush x:Key="TextOnAccentBrush" Color="#FFFFFF" />
 
-  <!-- Module State Badges & Dots -->
   <SolidColorBrush x:Key="StatusStoppedBgBrush" Color="#E7EDE5" />
   <SolidColorBrush x:Key="StatusStoppedFgBrush" Color="#657368" />
 
@@ -46,7 +42,6 @@
   <SolidColorBrush x:Key="StatusDotHeadlessBrush" Color="#5682C9" />
   <SolidColorBrush x:Key="StatusDotPausedBrush" Color="#C99136" />
 
-  <!-- Danger & Overlays -->
   <SolidColorBrush x:Key="DangerBgBrush" Color="#FAE2E2" />
   <SolidColorBrush x:Key="DangerFgBrush" Color="#AE4248" />
   <SolidColorBrush x:Key="OverlayBackdropBrush" Color="#80212A23" />

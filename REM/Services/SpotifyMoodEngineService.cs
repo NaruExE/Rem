@@ -3,10 +3,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// 5-stage lazy Context-Aware Spotify Mood Engine with early-stop screening,
-/// configurable targets, auto-adapting per-mood tag/genre weights, and reserve swap buffer.
-/// </summary>
 public sealed class SpotifyMoodEngineService
 {
     public static readonly IReadOnlyList<SpotifyMoodPresetDefinition> Presets =
@@ -159,7 +155,6 @@ public sealed class SpotifyMoodEngineService
             };
         }
 
-        // Stage 0: Exclusions, whitelists, tag weights, history
         var (excludedTracks, excludedArtists, boostedTracks, boostedArtists, allowedTracks) =
             await _database.GetMoodFeedbackSetsAsync(preset.Key, ct).ConfigureAwait(false);
         var tagWeights = await _database.GetMoodTagWeightsAsync(preset.Key, ct).ConfigureAwait(false);
@@ -167,7 +162,6 @@ public sealed class SpotifyMoodEngineService
 
         var activeSeedTags = BuildWeightedSeedTags(preset, promptSeedTags, tagWeights, guardrail, effectiveTarget.TargetEnergy);
 
-        // Stage 1: Taste-anchored + discovery candidate harvesting
         var candidates = await HarvestCandidatesAsync(
             activeSeedTags,
             effectiveTarget.FamiliarityRatio,
@@ -185,7 +179,6 @@ public sealed class SpotifyMoodEngineService
                 .ToList();
         }
 
-        // Stage 2: SQLite analysis cache lookup + instant title triage
         var seenUris = new HashSet<string>(candidates.Select(c => c.Track.Uri), StringComparer.Ordinal);
         var uris = candidates.Select(c => c.Track.Uri).ToList();
         var requiredVersion = _onnx.IsReadyForInference
@@ -221,7 +214,6 @@ public sealed class SpotifyMoodEngineService
             toScreen.Add((cand.Track, cand.HintTags, cand.TasteAffinity, preScore, isAllowed));
         }
 
-        // Stage 3: Wave screening + automatic expansion wave when strict filters narrow the pool
         var orderedUncached = toScreen.OrderByDescending(x => x.PreScore).ToList();
         var screenedPool = new ConcurrentBag<(SpotifyTrackItem Track, SpotifyMoodTrackAnalysis Analysis, double TasteAffinity)>();
         var desiredVerifiedPool = targetCount + 8;
@@ -236,7 +228,6 @@ public sealed class SpotifyMoodEngineService
             analyzedNowCount += analyzedPrimary;
             filteredCount += filteredPrimary;
 
-            // Automatic Expansion Wave if too few tracks survived strict filtering or liked exclusion
             var minAcceptableCount = Math.Min(targetCount, 20);
             if (cachedPool.Count + screenedPool.Count < minAcceptableCount &&
                 !_webApi.IsRateLimited &&
@@ -295,13 +286,12 @@ public sealed class SpotifyMoodEngineService
         }
         finally
         {
-            // Keep 0 MB idle RAM by unloading the ONNX session right after screening completes.
+            // dump ONNX back down to 0MB immediately, do not leave 30MB sitting idle
             _onnx.UnloadSession();
         }
 
         var combined = cachedPool.Concat(screenedPool).ToList();
 
-        // Stage 4: Score against mood centroid + user preferences + soft penalties + MMR diversity
         var scored = new List<(SpotifyTrackItem Track, SpotifyMoodTrackAnalysis Analysis, double Score)>(combined.Count);
         foreach (var (track, analysis, tasteAffinity) in combined)
         {
@@ -756,7 +746,6 @@ public sealed class SpotifyMoodEngineService
         var topArtists = await topArtistsTask;
         var topArtistNames = new HashSet<string>(topArtists.Select(a => a.Name), StringComparer.OrdinalIgnoreCase);
 
-        // Fresh Last.fm discovery weighted by tag learning weights
         if (_lastFm.HasApiKey)
         {
             var topSeedTags = weightedSeedTags
@@ -812,7 +801,6 @@ public sealed class SpotifyMoodEngineService
             }
         }
 
-        // Direct Spotify Search supplementation when hiding liked tracks, missing Last.fm, or under strict guardrails
         if ((excludeLikedSongs || !_lastFm.HasApiKey || map.Count < 75) && !_webApi.IsRateLimited && !ct.IsCancellationRequested)
         {
             var directQueries = weightedSeedTags
@@ -1075,7 +1063,6 @@ public sealed class SpotifyMoodEngineService
             else if ((DateTime.UtcNow - hist.LastShownUtc).TotalHours < 48) freshnessPenalty = 0.15;
         }
 
-        // Soft penalty for borderline risk instead of hard over-blocking
         var softRiskPenalty = guardrail switch
         {
             SpotifyMoodGuardrailTier.Off => 0.0,
@@ -1084,7 +1071,6 @@ public sealed class SpotifyMoodEngineService
             _ => (a.HeartbreakRisk + a.RomanceDensity + a.FemalePronounDensity) * 0.60
         };
 
-        // Low-confidence penalty for unindexed vocal tracks under protective guardrails
         if (guardrail != SpotifyMoodGuardrailTier.Off && a.Confidence < 0.50)
         {
             softRiskPenalty += 0.22;

@@ -1,12 +1,9 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace REM.Services;
 
-/// <summary>
-/// Encrypts and decrypts local API tokens/secrets using Windows DPAPI (CurrentUser scope)
-/// with zero extra NuGet packages and transparent migration of existing plaintext values.
-/// </summary>
 public static class SecretProtectionService
 {
     private const string Prefix = "dpapi:";
@@ -54,9 +51,14 @@ public static class SecretProtectionService
             return string.Empty;
         }
 
-        if (IsProtected(plaintext) || !OperatingSystem.IsWindows())
+        if (IsProtected(plaintext))
         {
             return plaintext;
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Windows DPAPI secret protection requires Windows.");
         }
 
         var plainBytes = Encoding.UTF8.GetBytes(plaintext);
@@ -75,16 +77,13 @@ public static class SecretProtectionService
                 CryptProtectUiForbidden,
                 out outBlob))
             {
-                return plaintext;
+                // if DPAPI eats shit DO NOT silently drop back to plaintext in sqlite
+                throw new CryptographicException($"Windows DPAPI CryptProtectData failed (Win32 error {Marshal.GetLastWin32Error()}).");
             }
 
             var protectedBytes = new byte[outBlob.cbData];
             Marshal.Copy(outBlob.pbData, protectedBytes, 0, outBlob.cbData);
             return Prefix + Convert.ToBase64String(protectedBytes);
-        }
-        catch
-        {
-            return plaintext;
         }
         finally
         {

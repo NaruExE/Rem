@@ -7,10 +7,6 @@ using REM.Views;
 
 namespace REM.Modules;
 
-/// <summary>
-/// Standalone Movies & TV module integrating TMDB v3 catalog/details,
-/// profile-scoped watchlist & continue-watching SQLite history, and a hardened lazy WebView2 host.
-/// </summary>
 public sealed class MoviesTvModule : IAppModule, IHeaderConfigurableModule, ICloseableModule, IFullscreenModule
 {
     private readonly DatabaseService _database;
@@ -219,7 +215,6 @@ public sealed class MoviesTvModule : IAppModule, IHeaderConfigurableModule, IClo
         }
         catch
         {
-            // Ignore WebView2 shutdown race during teardown.
         }
     }
 

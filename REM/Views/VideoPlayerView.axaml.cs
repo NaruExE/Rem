@@ -149,8 +149,6 @@ public partial class VideoPlayerView : UserControl
                 return;
             }
 
-            // Bind MediaPlayer on Loaded priority so LibVLCSharp.Avalonia's child HWND
-            // is guaranteed created before LibVLC attaches or rebinds video output.
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (!_isAttached || !ReferenceEquals(_boundVm, vm))
@@ -165,7 +163,6 @@ public partial class VideoPlayerView : UserControl
         }
         catch
         {
-            // Ignore surface attach errors during rapid view teardown.
         }
     }
 

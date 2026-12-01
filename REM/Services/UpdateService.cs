@@ -18,6 +18,15 @@ public sealed class UpdateService : IDisposable
     private const string LatestReleaseApiUrl = $"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases/latest";
     private const string LocalManifestFileName = ".rem-manifest.json";
 
+    private static readonly HashSet<string> AllowedUpdateHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "github.com",
+        "api.github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "raw.githubusercontent.com"
+    };
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
@@ -45,14 +54,22 @@ public sealed class UpdateService : IDisposable
         _updateRootDir = Path.Combine(localAppData, "REM", "Updates");
         Directory.CreateDirectory(_updateRootDir);
 
-        _apiClient = new HttpClient
+        _apiClient = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        })
         {
             Timeout = TimeSpan.FromSeconds(15)
         };
         _apiClient.DefaultRequestHeaders.UserAgent.ParseAdd($"REM-Updater/{CurrentVersion}");
         _apiClient.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
-        _downloadClient = new HttpClient
+        _downloadClient = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        })
         {
             Timeout = Timeout.InfiniteTimeSpan
         };
@@ -105,7 +122,12 @@ public sealed class UpdateService : IDisposable
 
         try
         {
-            using var resp = await _apiClient.GetAsync(LatestReleaseApiUrl, cancellationToken).ConfigureAwait(false);
+            using var apiReq = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
+            using var resp = await SendWithAllowedRedirectsAsync(
+                _apiClient,
+                apiReq,
+                HttpCompletionOption.ResponseContentRead,
+                cancellationToken).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
                 var status = (int)resp.StatusCode;
@@ -137,6 +159,7 @@ public sealed class UpdateService : IDisposable
             string? zipUrl = null;
             long zipSize = 0;
             string? manifestUrl = null;
+            string? checksumsUrl = null;
 
             if (root.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
             {
@@ -145,7 +168,7 @@ public sealed class UpdateService : IDisposable
                     var name = GetString(asset, "name");
                     var url = GetString(asset, "browser_download_url");
                     var size = asset.TryGetProperty("size", out var sp) && sp.TryGetInt64(out var sz) ? sz : 0;
-                    if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url) || !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrWhiteSpace(name) || !IsAllowedUpdateUrl(url))
                     {
                         continue;
                     }
@@ -153,6 +176,10 @@ public sealed class UpdateService : IDisposable
                     if (string.Equals(name, "update-manifest.json", StringComparison.OrdinalIgnoreCase))
                     {
                         manifestUrl = url;
+                    }
+                    else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        checksumsUrl = url;
                     }
                     else if (string.Equals(name, "REM-win-x64.zip", StringComparison.OrdinalIgnoreCase) ||
                              (zipUrl is null && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
@@ -185,9 +212,9 @@ public sealed class UpdateService : IDisposable
                 return upToDate;
             }
 
-            if (string.IsNullOrWhiteSpace(zipUrl))
+            if (string.IsNullOrWhiteSpace(zipUrl) || !IsAllowedUpdateUrl(zipUrl))
             {
-                var errResult = CreateErrorResult($"Release {tagName} is missing REM-win-x64.zip.");
+                var errResult = CreateErrorResult($"Release {tagName} is missing a valid GitHub REM-win-x64.zip download URL.");
                 LastCheckResult = errResult;
                 UpdateCheckCompleted?.Invoke(this, errResult);
                 return errResult;
@@ -198,7 +225,7 @@ public sealed class UpdateService : IDisposable
             {
                 try
                 {
-                    var manifestJson = await _apiClient.GetStringAsync(manifestUrl, cancellationToken).ConfigureAwait(false);
+                    var manifestJson = await GetStringWithAllowedRedirectsAsync(_apiClient, manifestUrl, cancellationToken).ConfigureAwait(false);
                     remoteManifest = JsonSerializer.Deserialize<UpdateManifest>(manifestJson, JsonOptions);
                 }
                 catch (OperationCanceledException)
@@ -207,7 +234,24 @@ public sealed class UpdateService : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _actionLog.Log("Warning", $"Could not fetch update manifest ({ex.Message}); full ZIP fallback available.");
+                    _actionLog.Log("Warning", $"Could not fetch update manifest ({ex.Message}).");
+                }
+            }
+
+            var expectedZipSha256 = remoteManifest?.ZipSha256?.Trim();
+            if (string.IsNullOrWhiteSpace(expectedZipSha256) && !string.IsNullOrWhiteSpace(checksumsUrl))
+            {
+                try
+                {
+                    var sumsText = await GetStringWithAllowedRedirectsAsync(_apiClient, checksumsUrl, cancellationToken).ConfigureAwait(false);
+                    expectedZipSha256 = ToolIntegrityHelper.ParseSha256Sums(sumsText, "REM-win-x64.zip");
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
                 }
             }
 
@@ -224,6 +268,7 @@ public sealed class UpdateService : IDisposable
                 ReleaseUrl = htmlUrl,
                 ReleaseNotes = body,
                 ZipDownloadUrl = zipUrl,
+                ExpectedZipSha256 = expectedZipSha256,
                 ZipTotalBytes = remoteManifest?.ZipSize > 0 ? remoteManifest.ZipSize : zipSize,
                 Manifest = remoteManifest,
                 FilesToDownload = toDownload,
@@ -258,9 +303,11 @@ public sealed class UpdateService : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (update.Status != UpdateCheckStatus.UpdateAvailable || string.IsNullOrWhiteSpace(update.ZipDownloadUrl))
+        if (update.Status != UpdateCheckStatus.UpdateAvailable ||
+            string.IsNullOrWhiteSpace(update.ZipDownloadUrl) ||
+            !IsAllowedUpdateUrl(update.ZipDownloadUrl))
         {
-            return (false, null, "No valid update payload is available to download.");
+            return (false, null, "No valid GitHub update payload URL is available to download.");
         }
 
         var stagingDir = Path.Combine(_updateRootDir, "stage");
@@ -289,7 +336,6 @@ public sealed class UpdateService : IDisposable
             }
             else if (update.HasManifestDelta && update.FilesToDownload.Count == 0)
             {
-                // Metadata-only or removal-only update
                 return (true, stagingDir, null);
             }
 
@@ -516,7 +562,6 @@ public sealed class UpdateService : IDisposable
             }
             catch
             {
-                // Ignore malformed local manifest; stale cleanup is optional.
             }
         }
 
@@ -535,7 +580,8 @@ public sealed class UpdateService : IDisposable
         {
             using var probeReq = new HttpRequestMessage(HttpMethod.Get, zipUrl);
             probeReq.Headers.Range = new RangeHeaderValue(0, 0);
-            using var probeResp = await _downloadClient.SendAsync(
+            using var probeResp = await SendWithAllowedRedirectsAsync(
+                _downloadClient,
                 probeReq,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken).ConfigureAwait(false);
@@ -546,6 +592,10 @@ public sealed class UpdateService : IDisposable
             }
 
             resolvedUri = probeResp.RequestMessage?.RequestUri ?? new Uri(zipUrl);
+            if (!IsAllowedUpdateUrl(resolvedUri.AbsoluteUri))
+            {
+                return (false, "Blocked disallowed redirect target during Range probe.");
+            }
         }
         catch (OperationCanceledException)
         {
@@ -763,8 +813,18 @@ public sealed class UpdateService : IDisposable
 
         try
         {
-            using var resp = await _downloadClient.GetAsync(
-                update.ZipDownloadUrl!,
+            var expectedZipHash = !string.IsNullOrWhiteSpace(update.ExpectedZipSha256)
+                ? update.ExpectedZipSha256.Trim()
+                : update.Manifest?.ZipSha256?.Trim();
+            if (string.IsNullOrWhiteSpace(expectedZipHash))
+            {
+                throw new InvalidOperationException("Release archive is missing mandatory SHA-256 verification hash.");
+            }
+
+            using var zipReq = new HttpRequestMessage(HttpMethod.Get, update.ZipDownloadUrl!);
+            using var resp = await SendWithAllowedRedirectsAsync(
+                _downloadClient,
+                zipReq,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken).ConfigureAwait(false);
             resp.EnsureSuccessStatusCode();
@@ -797,13 +857,10 @@ public sealed class UpdateService : IDisposable
 
             await Task.Run(() =>
             {
-                if (update.Manifest is { ZipSha256.Length: > 0 })
+                var actualZipHash = ComputeSha256Hex(tempZip);
+                if (!string.Equals(actualZipHash, expectedZipHash, StringComparison.OrdinalIgnoreCase))
                 {
-                    var actualZipHash = ComputeSha256Hex(tempZip);
-                    if (!string.Equals(actualZipHash, update.Manifest.ZipSha256, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new InvalidOperationException("Downloaded archive SHA-256 verification failed.");
-                    }
+                    throw new InvalidOperationException("Downloaded archive SHA-256 verification failed.");
                 }
 
                 Dictionary<string, UpdateManifestFile>? wantedMap = null;
@@ -928,7 +985,74 @@ public sealed class UpdateService : IDisposable
     private static string NormalizeRelativePath(string path) =>
         path.Replace('\\', '/').TrimStart('/');
 
-    private static bool TryResolveSafeRelativePath(string rootDir, string relativePath, out string fullPath)
+    internal static bool IsAllowedUpdateUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) ||
+            !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        return uri.Scheme == Uri.UriSchemeHttps &&
+               uri.IsDefaultPort &&
+               string.IsNullOrEmpty(uri.UserInfo) &&
+               AllowedUpdateHosts.Contains(uri.DnsSafeHost);
+    }
+
+    private static async Task<string> GetStringWithAllowedRedirectsAsync(
+        HttpClient client,
+        string url,
+        CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        using var resp = await SendWithAllowedRedirectsAsync(client, req, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<HttpResponseMessage> SendWithAllowedRedirectsAsync(
+        HttpClient client,
+        HttpRequestMessage initialRequest,
+        HttpCompletionOption completionOption,
+        CancellationToken ct)
+    {
+        var currentReq = initialRequest;
+        for (var hop = 0; hop <= 5; hop++)
+        {
+            if (currentReq.RequestUri is null || !IsAllowedUpdateUrl(currentReq.RequestUri.AbsoluteUri))
+            {
+                throw new InvalidOperationException($"Blocked disallowed update host: {currentReq.RequestUri?.Host ?? "null"}");
+            }
+
+            var resp = await client.SendAsync(currentReq, completionOption, ct).ConfigureAwait(false);
+            var code = (int)resp.StatusCode;
+            // re-check redirects manually because HttpClient will happily follow a 302 right onto a sketchy host
+            if (code is 301 or 302 or 303 or 307 or 308 && resp.Headers.Location is { } location)
+            {
+                var nextUri = location.IsAbsoluteUri ? location : new Uri(currentReq.RequestUri, location);
+                resp.Dispose();
+                if (!IsAllowedUpdateUrl(nextUri.AbsoluteUri))
+                {
+                    throw new InvalidOperationException($"Blocked disallowed redirect host: {nextUri.Host}");
+                }
+
+                var nextReq = new HttpRequestMessage(HttpMethod.Get, nextUri);
+                if (initialRequest.Headers.Range is not null)
+                {
+                    nextReq.Headers.Range = initialRequest.Headers.Range;
+                }
+
+                currentReq = nextReq;
+                continue;
+            }
+
+            return resp;
+        }
+
+        throw new InvalidOperationException("Too many HTTP redirects while contacting GitHub.");
+    }
+
+    internal static bool TryResolveSafeRelativePath(string rootDir, string relativePath, out string fullPath)
     {
         fullPath = string.Empty;
         if (string.IsNullOrWhiteSpace(relativePath))
@@ -936,8 +1060,10 @@ public sealed class UpdateService : IDisposable
             return false;
         }
 
-        var localRel = relativePath.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
-        if (Path.IsPathRooted(localRel) || localRel.Contains("..", StringComparison.Ordinal))
+        var localRel = relativePath.Trim().Replace('/', Path.DirectorySeparatorChar);
+        if (string.IsNullOrWhiteSpace(localRel) ||
+            Path.IsPathRooted(localRel) ||
+            localRel.Contains("..", StringComparison.Ordinal))
         {
             return false;
         }

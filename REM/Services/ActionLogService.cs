@@ -50,7 +50,6 @@ public sealed class ActionLogService
             }
             catch
             {
-                // Logging must never crash the application.
             }
         }
     }
@@ -65,7 +64,6 @@ public sealed class ActionLogService
             }
             catch
             {
-                // Ignore IO failures on clear.
             }
         }
 
@@ -96,4 +94,3 @@ public sealed class ActionLogService
         }
     }
 }
-

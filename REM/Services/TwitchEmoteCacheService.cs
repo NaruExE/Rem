@@ -5,10 +5,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Bounded, RAM-conscious cache for official Twitch and 7TV emotes.
-/// Every bitmap is decoded at <= 24px height and disposed explicitly on toggle-off or Kill.
-/// </summary>
 public sealed class TwitchEmoteCacheService : IDisposable
 {
     private const int MaxCachedBitmapsPerProvider = 220;
@@ -137,9 +133,6 @@ public sealed class TwitchEmoteCacheService : IDisposable
         return _inFlight.GetOrAdd(flightKey, _ => LoadBitmapCoreAsync(flightKey, key, url, isSevenTv, cancellationToken));
     }
 
-    /// <summary>
-    /// Disposes all cached Twitch emote bitmaps. Caller must clear UI segment references first.
-    /// </summary>
     public void ClearTwitchBitmaps()
     {
         foreach (var kvp in _twitchBitmaps)
@@ -151,9 +144,6 @@ public sealed class TwitchEmoteCacheService : IDisposable
         }
     }
 
-    /// <summary>
-    /// Clears all 7TV emote maps and disposes cached 7TV bitmaps. Caller must clear UI segment references first.
-    /// </summary>
     public void ClearSevenTvAll()
     {
         _channelSevenTv.Clear();
@@ -229,7 +219,6 @@ public sealed class TwitchEmoteCacheService : IDisposable
                 var bmp = Bitmap.DecodeToHeight(ms, 24);
                 if (map.Count >= MaxCachedBitmapsPerProvider)
                 {
-                    // Cap growth; bitmaps stay cached for current watch session until ClearAll / Kill / toggle-off.
                     return bmp;
                 }
 

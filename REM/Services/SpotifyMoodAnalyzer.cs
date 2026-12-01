@@ -3,10 +3,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Context-aware windowed semantic &amp; structural analyzer for Spotify tracks (v2/v3).
-/// Never stores raw lyrics; distills lyrics, title, Last.fm tags, and optional ONNX embeddings into a 6-axis vector + Confidence.
-/// </summary>
 public static partial class SpotifyMoodAnalyzer
 {
     public const int HeuristicAnalyzerVersion = 4;
@@ -403,10 +399,8 @@ public static partial class SpotifyMoodAnalyzer
         var rawLines = ExtractCleanLines(lyrics);
         var tagsCsv = string.Join(",", tags.Take(6));
 
-        // Analyze title explicitly (Bug 2 fix)
         var (hTitleBonus, rTitleBonus, pTitleBonus, titleVulnHits) = ScoreTitleSignals(track.Name);
 
-        // Explicit instrumental fast path
         if ((lyrics?.IsInstrumental == true) ||
             isTitleInstrumental ||
             (rawLines.Count == 0 && hasInstTag && lyrics is not null))
@@ -427,7 +421,6 @@ public static partial class SpotifyMoodAnalyzer
                 AnalyzedAtUtc: DateTime.UtcNow);
         }
 
-        // Unindexed vocal track fallback (no lyrics found)
         if (rawLines.Count == 0)
         {
             var tagConfidence = tags.Count >= 3 ? 0.32 : (tags.Count > 0 ? 0.24 : 0.15);
@@ -475,7 +468,6 @@ public static partial class SpotifyMoodAnalyzer
                 AnalyzedAtUtc: DateTime.UtcNow);
         }
 
-        // English / Latin structural + cross-line windowed analysis
         var lineTokens = rawLines.Select(Tokenize).Where(t => t.Length > 0).ToList();
         if (lineTokens.Count == 0)
         {
@@ -520,7 +512,6 @@ public static partial class SpotifyMoodAnalyzer
                 if (MatchesVocab(tok, ClassP)) hasAnyP = true;
             }
 
-            // Build cross-line context window (up to 3 trailing tokens of prev line + current line + up to 3 leading tokens of next line)
             var (ctxTokens, lineOffset) = BuildCrossLineContext(lineTokens, li);
             var hasFirstPersonInCtx = ctxTokens.Any(FirstPersonTokens.Contains);
 
@@ -533,7 +524,6 @@ public static partial class SpotifyMoodAnalyzer
                 dv += 0.35;
             }
 
-            // Tier 1 breakup idioms (single-line or across line break)
             var lineTier1Breakup = Tier1BreakupPhrases.Any(p => joined.Contains(p, StringComparison.Ordinal));
             var crossTier1Breakup = !lineTier1Breakup && pairJoined is not null &&
                                     Tier1BreakupPhrases.Any(p => pairJoined.Contains(p, StringComparison.Ordinal));
@@ -556,14 +546,12 @@ public static partial class SpotifyMoodAnalyzer
                 }
             }
 
-            // Tier 1 crush/attraction idioms
             if (Tier1CrushPhrases.Any(p => joined.Contains(p, StringComparison.Ordinal)))
             {
                 dr += 1.25;
                 dv += 0.25;
             }
 
-            // Tier 1 pining / devotion idioms (fixes Out of My League & Cigarettes out the Window)
             var linePining = Tier1PiningPhrases.Any(p => joined.Contains(p, StringComparison.Ordinal));
             var crossPining = !linePining && pairJoined is not null &&
                               Tier1PiningPhrases.Any(p => pairJoined.Contains(p, StringComparison.Ordinal));
@@ -578,7 +566,6 @@ public static partial class SpotifyMoodAnalyzer
                 }
             }
 
-            // Tier 2 token-level +-5 cross-line window binding
             for (var j = 0; j < tokens.Length; j++)
             {
                 var tok = tokens[j];
@@ -593,7 +580,6 @@ public static partial class SpotifyMoodAnalyzer
 
                     if ((tok is "alone" or "lonely") && IsThirdPersonNarrativeAlone(ctxTokens, ctxIdx))
                     {
-                        // Narrative 3rd-person drama ("where she/he was all alone")
                         dh += 0.20;
                         thirdPersonDramaHits += w * 0.60;
                     }
@@ -603,7 +589,6 @@ public static partial class SpotifyMoodAnalyzer
                     }
                     else if (hasPartyWin && (tok is "lost" or "alone") && !hasPartnerWin)
                     {
-                        // Club context ("lost my phone / keys" in Just Dance)
                         dv += 0.10;
                     }
                     else if (hasPWin || (MatchesVocab(tok, DeepVulnerabilityL) && HasInWindow(ctxTokens, ctxIdx, 4, FirstPersonTokens)))
@@ -649,7 +634,6 @@ public static partial class SpotifyMoodAnalyzer
                 }
                 else if (MatchesVocab(tok, ClassPartnerSubject))
                 {
-                    // Gender-neutral partner/pronoun tracking without over-firing on casual generic slang
                     dp += MatchesVocab(tok, ClassPartnerCore) ? 0.35 : 0.18;
 
                     if (HasInWindow(ctxTokens, ctxIdx, 5, NostalgiaPastCues) ||
@@ -687,7 +671,6 @@ public static partial class SpotifyMoodAnalyzer
         var pShe = Math.Clamp((1.0 - Math.Exp(-2.4 * pDensity)) + pTitleBonus * 0.5, 0.0, 1.0);
         var mLyric = 1.0 - Math.Exp(-2.2 * mDensity);
 
-        // Indirect poetic absence cluster bonus (disabled if strong party/club song)
         if (partyDistinct.Count < 3 && matchedMotifs.Count >= 2 && hasAnyP)
         {
             hLyric = Math.Clamp(hLyric + 0.22 * (matchedMotifs.Count - 1), 0.0, 1.0);
@@ -733,7 +716,6 @@ public static partial class SpotifyMoodAnalyzer
             confidence = lineTokens.Count >= 8 ? 0.94 : 0.86;
         }
 
-        // Groove + 3rd-person narrative damping (protects groovy playful tracks like MJ's Chicago)
         var grooveTagScore = 0.0;
         var hasMelancholicTag = false;
         foreach (var rawTag in tags)
@@ -778,11 +760,9 @@ public static partial class SpotifyMoodAnalyzer
                  ruleH < 0.35 &&
                  (grooveScore >= 0.30 || thirdPersonDramaHits > 0 || pShe >= 0.30))
         {
-            // Narrative 3rd-person character stories without personal vulnerability (e.g. Ethan Gander - She)
             finalH = Math.Clamp(finalH * 0.72, 0.0, 1.0);
         }
 
-        // Step E: Contrast / Irony Veto (Upbeat Heartbreak Trap)
         if (finalH > 0.30)
         {
             var slope = isGrooveDamped ? 1.0 : 1.65;
@@ -847,6 +827,7 @@ public static partial class SpotifyMoodAnalyzer
 
     private static (string[] CtxTokens, int LineOffset) BuildCrossLineContext(List<string[]> lines, int index)
     {
+        // stitch prev/next line edges together so split lines like "missing\nyou" still trigger the phrase check
         var cur = lines[index];
         var prev = index > 0 ? lines[index - 1] : [];
         var next = index + 1 < lines.Count ? lines[index + 1] : [];

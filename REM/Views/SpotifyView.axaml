@@ -169,13 +169,11 @@
   </UserControl.Resources>
 
   <Grid Background="{DynamicResource AppBackgroundBrush}">
-    <!-- Dynamic Ambient Glow Backdrop (extracted from 32x32 album cover) -->
     <Border IsHitTestVisible="False"
             Background="{Binding EffectiveAmbientGlowBrush}" />
 
     <Grid RowDefinitions="Auto,*,Auto">
 
-      <!-- Hideable Top Module Status & Controls Bar -->
       <Border Grid.Row="0"
               IsVisible="{Binding IsHeaderVisible}"
               Background="{DynamicResource SurfaceBrush}"
@@ -235,10 +233,8 @@
         </Grid>
       </Border>
 
-      <!-- Middle Workspace: Slim Left Nav + Main Content + Toggleable Right Drawer -->
       <Grid Grid.Row="1" ColumnDefinitions="204,*,Auto">
 
-        <!-- Slim Left Navigation -->
         <Border Grid.Column="0"
                 Background="#99101319"
                 BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -391,10 +387,8 @@
           </Grid>
         </Border>
 
-        <!-- Main View Content -->
         <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*">
 
-          <!-- Top Search + Utility Toolbar -->
           <Border Grid.Row="0"
                   BorderBrush="{DynamicResource BorderSoftBrush}"
                   BorderThickness="0,0,0,1"
@@ -444,14 +438,13 @@
             </Grid>
           </Border>
 
-          <!-- Busy Progress Bar -->
+          <!-- bind IsIndeterminate to IsBusy or Avalonia keeps ticking its storyboard clock forever when hidden -->
           <ProgressBar Grid.Row="1"
                        IsIndeterminate="{Binding IsBusy}"
                        Height="2"
                        IsVisible="{Binding IsBusy}"
                        Foreground="{DynamicResource PrimaryAccentBrush}" />
 
-          <!-- Soloist Setup / Connect Pairing Cards -->
           <StackPanel Grid.Row="2" Spacing="8" Margin="18,12,18,0">
             <Border Classes="rem-card"
                     Padding="16"
@@ -495,13 +488,11 @@
             </Border>
           </StackPanel>
 
-          <!-- Scrollable Content View (non-virtualized pages) -->
           <ScrollViewer Grid.Row="3"
                         HorizontalScrollBarVisibility="Disabled"
                         IsVisible="{Binding !IsCollectionSection}">
             <StackPanel Spacing="14" Margin="18,14,18,48">
 
-              <!-- SECTION: HOME / FYP -->
               <StackPanel Spacing="14" IsVisible="{Binding IsHomeSection}">
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                   <StackPanel Spacing="2" Margin="0,0,12,0">
@@ -554,7 +545,6 @@
                   </Grid>
                 </Border>
 
-                <!-- Horizontal Shelf 1: Made For You (REM) Personal Mixes -->
                 <StackPanel Spacing="8" IsVisible="{Binding HasWebApiAuth}">
                   <Grid ColumnDefinitions="*,Auto,Auto">
                     <TextBlock Grid.Column="0" Text="MADE FOR YOU (REM)" Classes="muted" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -584,7 +574,6 @@
                                   Cursor="Hand">
                             <Border Classes="rem-card" Width="172" Padding="10">
                               <StackPanel Spacing="8">
-                                <!-- Full Spotify-style Cover Artwork (affected by Show Playlist & Mix Cover Icons setting) -->
                                 <Border Width="150" Height="150"
                                         CornerRadius="8"
                                         ClipToBounds="True"
@@ -646,7 +635,6 @@
                                   </Grid>
                                 </Border>
 
-                                <!-- Compact Text Badge Fallback when Cover Icons are disabled -->
                                 <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding !ShowCoverArt}">
                                   <Border Grid.Column="0" CornerRadius="4" Padding="6,2" Background="{Binding AccentBrush}">
                                     <StackPanel Orientation="Horizontal" Spacing="4">
@@ -669,9 +657,7 @@
                   </ScrollViewer>
                 </StackPanel>
 
-                <!-- Horizontal Shelves View (Modern) -->
                 <StackPanel Spacing="16" IsVisible="{Binding IsHomeShelvesLayout}">
-                  <!-- Horizontal Shelf 2: Recommended Tracks -->
                   <StackPanel Spacing="8" IsVisible="{Binding HasFypTracks}">
                     <Grid ColumnDefinitions="*,Auto,Auto">
                       <TextBlock Grid.Column="0" Text="RECOMMENDED FOR YOU" Classes="muted" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -742,7 +728,6 @@
                     </ScrollViewer>
                   </StackPanel>
 
-                  <!-- Horizontal Shelf 3: Your Top Artists -->
                   <StackPanel Spacing="8" IsVisible="{Binding HasHomeTopArtists}">
                     <Grid ColumnDefinitions="*,Auto,Auto">
                       <TextBlock Grid.Column="0" Text="YOUR TOP ARTISTS" Classes="muted" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -785,7 +770,6 @@
                     </ScrollViewer>
                   </StackPanel>
 
-                  <!-- Horizontal Shelf 4: Recently Played -->
                   <StackPanel Spacing="8" IsVisible="{Binding HasHomeRecentTracks}">
                     <Grid ColumnDefinitions="*,Auto,Auto">
                       <TextBlock Grid.Column="0" Text="RECENTLY PLAYED" Classes="muted" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -856,7 +840,6 @@
                     </ScrollViewer>
                   </StackPanel>
 
-                  <!-- Horizontal Shelf 5: Albums For You -->
                   <StackPanel Spacing="8" IsVisible="{Binding HasHomeAlbums}">
                     <Grid ColumnDefinitions="*,Auto,Auto">
                       <TextBlock Grid.Column="0" Text="ALBUMS FOR YOU" Classes="muted" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -900,7 +883,6 @@
                   </StackPanel>
                 </StackPanel>
 
-                <!-- Classic List View (Old Style · Lowest RAM) -->
                 <StackPanel Spacing="8" IsVisible="{Binding IsHomeClassicLayout}">
                   <TextBlock Text="RECOMMENDED FOR YOU" Classes="muted" FontSize="11" FontWeight="SemiBold" IsVisible="{Binding HasFypTracks}" />
                   <ItemsControl ItemsSource="{Binding FypTracks}"
@@ -915,7 +897,6 @@
                 </StackPanel>
               </StackPanel>
 
-              <!-- SECTION: MULTI-SEARCH RESULTS -->
               <StackPanel Spacing="14" IsVisible="{Binding IsSearchSection}">
                 <Grid ColumnDefinitions="*,Auto">
                   <TextBlock Text="Search Results" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -932,7 +913,6 @@
                   <TextBlock Text="{Binding FeedMessage}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
                 </Border>
 
-                <!-- Artists -->
                 <StackPanel Spacing="8" IsVisible="{Binding ShowSearchArtistsSection}">
                   <TextBlock Text="ARTISTS" Classes="muted" FontSize="11" FontWeight="SemiBold" />
                   <ItemsControl ItemsSource="{Binding SearchArtists}">
@@ -962,7 +942,6 @@
                   </ItemsControl>
                 </StackPanel>
 
-                <!-- Albums -->
                 <StackPanel Spacing="8" IsVisible="{Binding ShowSearchAlbumsSection}">
                   <TextBlock Text="ALBUMS" Classes="muted" FontSize="11" FontWeight="SemiBold" />
                   <ItemsControl ItemsSource="{Binding SearchAlbums}">
@@ -992,7 +971,6 @@
                   </ItemsControl>
                 </StackPanel>
 
-                <!-- Playlists -->
                 <StackPanel Spacing="8" IsVisible="{Binding ShowSearchPlaylistsSection}">
                   <TextBlock Text="PLAYLISTS" Classes="muted" FontSize="11" FontWeight="SemiBold" />
                   <ItemsControl ItemsSource="{Binding SearchPlaylists}">
@@ -1028,7 +1006,6 @@
                   </ItemsControl>
                 </StackPanel>
 
-                <!-- Songs -->
                 <StackPanel Spacing="8" IsVisible="{Binding ShowSearchTracksSection}">
                   <TextBlock Text="SONGS" Classes="muted" FontSize="11" FontWeight="SemiBold" />
                   <ItemsControl ItemsSource="{Binding SearchTracks}"
@@ -1036,7 +1013,6 @@
                 </StackPanel>
               </StackPanel>
 
-              <!-- SECTION: ARTIST PROFILE -->
               <StackPanel Spacing="14" IsVisible="{Binding IsArtistProfileSection}">
                 <Border Classes="rem-card" Padding="16">
                   <Grid ColumnDefinitions="Auto,*">
@@ -1146,7 +1122,6 @@
                 </ItemsControl>
               </StackPanel>
 
-              <!-- SECTION: ALBUM DETAIL -->
               <StackPanel Spacing="14" IsVisible="{Binding IsAlbumDetailSection}">
                 <Border Classes="rem-card" Padding="16">
                   <Grid ColumnDefinitions="Auto,*">
@@ -1181,9 +1156,7 @@
                 </ItemsControl>
               </StackPanel>
 
-              <!-- SECTION: MOOD MIXES -->
               <StackPanel Spacing="12" IsVisible="{Binding IsMoodsSection}">
-                <!-- Hero Card -->
                 <Border Classes="rem-card" Padding="0" ClipToBounds="True">
                   <Grid RowDefinitions="3,*">
                     <Border Grid.Row="0" Background="{Binding SelectedMoodAccentBrush}" />
@@ -1248,7 +1221,6 @@
                           </Button>
                         </Grid>
 
-                        <!-- Mood Presets -->
                         <ItemsControl ItemsSource="{Binding MoodPresetChips}">
                           <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -1275,7 +1247,6 @@
                   </Grid>
                 </Border>
 
-                <!-- Filter & Controls Card -->
                 <Border Classes="rem-card" Padding="14,12">
                   <StackPanel Spacing="10">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto">
@@ -1336,7 +1307,6 @@
                                  VerticalAlignment="Center" />
                     </Grid>
 
-                    <!-- Tunable Mood Weights Panel -->
                     <Border Background="{DynamicResource SurfaceAltBrush}"
                             BorderBrush="{DynamicResource BorderSoftBrush}"
                             BorderThickness="1"
@@ -1371,7 +1341,6 @@
                       </StackPanel>
                     </Border>
 
-                    <!-- Collapsible Inspector & Offline AI Panel -->
                     <Border Background="{DynamicResource SurfaceAltBrush}"
                             BorderBrush="{DynamicResource BorderSoftBrush}"
                             BorderThickness="1"
@@ -1481,7 +1450,6 @@
                 </ItemsControl>
               </StackPanel>
 
-              <!-- SECTION: SAVED ALBUMS -->
               <StackPanel Spacing="14" IsVisible="{Binding IsSavedAlbumsSection}">
                 <TextBlock Text="Saved Albums" FontSize="20" FontWeight="SemiBold" />
                 <Border Classes="rem-card" Padding="14" IsVisible="{Binding HasFeedMessage}">
@@ -1514,7 +1482,6 @@
                 </ItemsControl>
               </StackPanel>
 
-              <!-- SECTION: TOP ARTISTS -->
               <StackPanel Spacing="14" IsVisible="{Binding IsTopArtistsSection}">
                 <Grid ColumnDefinitions="*,Auto">
                   <TextBlock Text="Your Top Artists" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -1556,7 +1523,6 @@
                 </ItemsControl>
               </StackPanel>
 
-              <!-- SECTION: REM MIX / SONG RADIO / ARTIST RADIO -->
               <StackPanel Spacing="14" IsVisible="{Binding IsRemMixSection}">
                 <Border Classes="rem-card" Padding="14">
                   <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
@@ -1630,7 +1596,6 @@
             </StackPanel>
           </ScrollViewer>
 
-          <!-- Virtualized Liked Songs / Playlist View -->
           <Grid Grid.Row="3"
                 RowDefinitions="Auto,Auto,Auto,*"
                 Margin="18,14,18,12"
@@ -1675,7 +1640,6 @@
               </Button>
             </Grid>
 
-            <!-- Search Inside Playlist / Liked Songs -->
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
               <Border Grid.Column="0"
                       Background="{DynamicResource SurfaceAltBrush}"
@@ -1750,7 +1714,6 @@
             </ListBox>
           </Grid>
 
-          <!-- Rem Companion Sitting Above Player (Bottom-Right of Song List, Left of Lyrics) -->
           <Image Grid.Row="3"
                  Source="{Binding RemCompanionBitmap}"
                  Stretch="Uniform"
@@ -1762,7 +1725,6 @@
                  IsVisible="{Binding ShowRemCompanion}" />
         </Grid>
 
-        <!-- Toggleable Right Drawer: Synced Lyrics & Up Next / Queue -->
         <Border Grid.Column="2"
                 Width="316"
                 IsVisible="{Binding IsDrawerOpen}"
@@ -1806,7 +1768,6 @@
               </Grid>
             </Border>
 
-            <!-- Synced Lyrics Pane -->
             <ScrollViewer Grid.Row="1"
                           x:Name="LyricsScrollViewer"
                           IsVisible="{Binding IsLyricsDrawerActive}"
@@ -1851,7 +1812,6 @@
                   </Button>
                 </Grid>
 
-                <!-- Lyrics Appearance Controls Card -->
                 <Border Classes="rem-card"
                         Padding="10"
                         IsVisible="{Binding IsLyricsStyleOpen}">
@@ -1897,7 +1857,6 @@
                   </StackPanel>
                 </Border>
 
-                <!-- Manual Lyrics Search & Picker -->
                 <Border Classes="rem-card"
                         Padding="10"
                         IsVisible="{Binding IsLyricsSearchOpen}">
@@ -1958,7 +1917,6 @@
                   </StackPanel>
                 </Border>
 
-                <!-- Sync Timing Controls (Click-to-Sync & Nudge) -->
                 <StackPanel Spacing="4" IsVisible="{Binding IsSyncedLyrics}">
                   <Border Background="{DynamicResource SurfaceAltBrush}"
                           BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -2085,7 +2043,6 @@
               </StackPanel>
             </ScrollViewer>
 
-            <!-- Up Next / Queue Pane -->
             <ScrollViewer Grid.Row="1"
                           IsVisible="{Binding IsQueueDrawerActive}"
                           HorizontalScrollBarVisibility="Disabled">
@@ -2142,7 +2099,6 @@
         </Border>
       </Grid>
 
-      <!-- Floating Toast Pill -->
       <Border Grid.Row="1"
               HorizontalAlignment="Right"
               VerticalAlignment="Bottom"
@@ -2157,7 +2113,6 @@
         <TextBlock Text="{Binding ToastMessage}" FontSize="12" FontWeight="SemiBold" />
       </Border>
 
-      <!-- Inline Create / Edit Playlist Modal Overlay -->
       <Border Grid.Row="0"
               Grid.RowSpan="2"
               Background="#B8080A10"
@@ -2190,7 +2145,6 @@
         </Border>
       </Border>
 
-      <!-- Fullscreen Lyrics Stage Overlay (full height behind auto-hiding Player Bar) -->
       <Border Grid.Row="0"
               Grid.RowSpan="3"
               Background="{Binding LyricsFullscreenBackgroundBrush}"
@@ -2201,7 +2155,6 @@
                   IsVisible="{Binding IsLyricsBgAmbient}" />
 
           <Grid RowDefinitions="Auto,Auto,*">
-            <!-- Top Fullscreen Controls -->
             <Border Grid.Row="0"
                     BorderBrush="{DynamicResource BorderSoftBrush}"
                     BorderThickness="0,0,0,1"
@@ -2228,7 +2181,6 @@
                   <TextBlock Text="{Binding CurrentTrackArtist}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <!-- Sync Bar inside Fullscreen -->
                 <Border Grid.Column="2"
                         Background="{DynamicResource SurfaceAltBrush}"
                         BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -2276,7 +2228,6 @@
               </Grid>
             </Border>
 
-            <!-- Fullscreen Lyrics Style Drawer Bar -->
             <Border Grid.Row="1"
                     Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -2323,7 +2274,6 @@
               </WrapPanel>
             </Border>
 
-            <!-- Centered Large Sing-Along Lyrics -->
             <ScrollViewer Grid.Row="2"
                           x:Name="FullscreenLyricsScrollViewer"
                           HorizontalScrollBarVisibility="Disabled">
@@ -2394,7 +2344,6 @@
         </Grid>
       </Border>
 
-      <!-- Bottom hover zone to reveal the player bar when auto-hidden in Fullscreen Lyrics mode -->
       <Border x:Name="LyricsPlayerHoverZone"
               Grid.Row="2"
               Height="96"
@@ -2403,7 +2352,6 @@
               ZIndex="19"
               IsVisible="{Binding IsLyricsFullscreen}" />
 
-      <!-- Floating Bottom Player Bar -->
       <Border x:Name="BottomPlayerBar"
               Grid.Row="2"
               ZIndex="20"
@@ -2414,7 +2362,6 @@
               BorderThickness="1"
               Padding="16,10">
         <StackPanel Spacing="6">
-          <!-- Seek Scrub Bar -->
           <Grid ColumnDefinitions="Auto,*,Auto">
             <TextBlock Grid.Column="0"
                        Text="{Binding PositionDisplay}"
@@ -2437,9 +2384,7 @@
                        Margin="10,0,0,0" />
           </Grid>
 
-          <!-- Track Info + Transport + Drawer/Volume + Headless/Kill -->
           <Grid ColumnDefinitions="*,Auto,*">
-            <!-- Left: Art + Info + Heart -->
             <Grid Grid.Column="0" ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
               <Border Grid.Column="0"
                       Width="46" Height="46"
@@ -2510,7 +2455,6 @@
               </Button>
             </Grid>
 
-            <!-- Center: Shuffle, Prev, Play/Pause, Next, Repeat -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="14,0">
               <Button Classes="rem-icon"
                       Command="{Binding ToggleShuffleCommand}"
@@ -2572,7 +2516,6 @@
               </Button>
             </StackPanel>
 
-            <!-- Right: Lyrics, Queue, Volume, Headless, Kill -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
               <Button Classes="rem-icon"
                       Command="{Binding ToggleLyricsDrawerCommand}"

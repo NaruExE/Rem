@@ -6,9 +6,6 @@ using Avalonia.Platform;
 
 namespace REM.Services;
 
-/// <summary>
-/// Extracts a subtle dark-theme ambient radial gradient brush from album cover bytes using a 32x32 decode.
-/// </summary>
 public static class DominantColorExtractor
 {
     public static IBrush CreateAmbientGlowBrush(byte[] imageBytes) =>
@@ -115,4 +112,3 @@ public static class DominantColorExtractor
         }
     }
 }
-

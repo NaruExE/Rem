@@ -162,4 +162,3 @@ public sealed record LrclibSearchCandidate(
         ? TimeSpan.FromSeconds(DurationSeconds).ToString(DurationSeconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss")
         : string.Empty;
 }
-

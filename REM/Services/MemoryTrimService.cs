@@ -5,9 +5,6 @@ using System.Runtime.InteropServices;
 
 namespace REM.Services;
 
-/// <summary>
-/// Compacts managed &amp; native heaps and reads accurate Private Working Set (Task Manager) RAM.
-/// </summary>
 public static class MemoryTrimService
 {
     private const uint Th32csSnapProcess = 0x00000002;
@@ -312,7 +309,6 @@ public static class MemoryTrimService
                 TrimNow(trimOsWorkingSet);
                 onCompleted?.Invoke();
 
-                // Second pass after Avalonia/Skia finishes detaching visual trees & GPU staging surfaces.
                 await Task.Delay(1200, cts.Token).ConfigureAwait(false);
                 if (!cts.IsCancellationRequested)
                 {
@@ -325,7 +321,6 @@ public static class MemoryTrimService
             }
             catch
             {
-                // Best-effort memory compaction.
             }
             finally
             {
@@ -356,13 +351,13 @@ public static class MemoryTrimService
 
                 if (trimOsWorkingSet)
                 {
+                    // (-1, -1) kicks pages out of the working set — only do this on Kill/tray or the UI stutters like hell
                     using var current = Process.GetCurrentProcess();
                     SetProcessWorkingSetSizeEx(current.Handle, new IntPtr(-1), new IntPtr(-1), 0);
                 }
             }
             catch
             {
-                // Ignore working-set trim refusal.
             }
         }
     }

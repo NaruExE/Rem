@@ -4,19 +4,15 @@ namespace REM.Services;
 
 public static class IconCatalog
 {
-    // Spotify: recognizable 3 curved sound-wave arcs (filled geometry)
     public static Geometry Spotify { get; } = StreamGeometry.Parse(
         "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.58 14.42a.62.62 0 0 1-.86.21c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.81-.87 7.09-.5 9.73 1.11.3.18.39.57.21.86zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.63-1.1 8.15-.57 11.23 1.33.37.22.48.7.26 1.07zm.11-2.83C14.68 8.95 9.36 8.77 6.28 9.71a.94.94 0 1 1-.55-1.79c3.54-1.08 9.42-.87 13.13 1.33a.94.94 0 0 1-.95 1.62z");
 
-    // Audio Streamer (YT/Twitch): broadcast play shield/badge (filled geometry)
     public static Geometry AudioStreamer { get; } = StreamGeometry.Parse(
         "M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4l-4 3-4-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm6 4.2v5.6l5-2.8-5-2.8z");
 
-    // Calendar: crisp header + date grid (filled geometry)
     public static Geometry Calendar { get; } = StreamGeometry.Parse(
         "M7 2a1 1 0 0 1 1 1v1h8V3a1 1 0 1 1 2 0v1h1a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1V3a1 1 0 0 1 1-1zm12 8H5v9h14v-9zM7 12h3v3H7v-3zm5 0h5v2h-5v-2z");
 
-    // To-Do List: rounded task card with check & lines (filled geometry)
     public static Geometry TodoList { get; } = StreamGeometry.Parse(
         "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm11.7 5.3a1 1 0 0 0-1.4-1.4L10 12.2 8.2 10.4a1 1 0 1 0-1.4 1.4l2.5 2.5a1 1 0 0 0 1.4 0l6-6zM7 17h10v-1.5H7V17z");
 
@@ -50,11 +46,9 @@ public static class IconCatalog
     public static Geometry Pause { get; } = StreamGeometry.Parse(
         "M6 5h4v14H6V5zm8 0h4v14h-4V5z");
 
-    // Eye-off / Headless filled badge
     public static Geometry Headless { get; } = StreamGeometry.Parse(
         "M3.3 2L2 3.3l3.1 3.1C3.2 7.8 1.8 9.8 1 12c1.7 4.4 6 7.5 11 7.5 1.9 0 3.7-.5 5.3-1.3l3.4 3.4 1.3-1.3L3.3 2zM12 16.5c-2.5 0-4.5-2-4.5-4.5 0-.6.1-1.2.4-1.8l1.6 1.6v.2c0 1.4 1.1 2.5 2.5 2.5h.2l1.6 1.6c-.6.3-1.2.4-1.8.4zm0-9c2.5 0 4.5 2 4.5 4.5 0 .4-.1.8-.2 1.2l3.1 3.1c1.6-1.1 2.9-2.6 3.6-4.3-1.7-4.4-6-7.5-11-7.5-1.2 0-2.4.2-3.5.6l1.7 1.7c.6-.2 1.2-.3 1.8-.3z");
 
-    // Power / Kill icon (filled)
     public static Geometry Kill { get; } = StreamGeometry.Parse(
         "M11 2h2v10h-2V2zm5.6 2.6l-1.4 1.4A6.98 6.98 0 0 1 19 12a7 7 0 1 1-14 0c0-2.5 1.3-4.7 3.8-6L7.4 4.6A8.98 8.98 0 0 0 3 12a9 9 0 1 0 18 0 8.98 8.98 0 0 0-4.4-7.4z");
 

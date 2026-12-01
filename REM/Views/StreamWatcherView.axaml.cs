@@ -186,7 +186,6 @@ public partial class StreamWatcherView : UserControl
         }
         catch
         {
-            // Ignore surface attach errors during rapid view teardown.
         }
     }
 

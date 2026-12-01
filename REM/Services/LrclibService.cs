@@ -113,7 +113,6 @@ public sealed partial class LrclibService : IDisposable
             _missCache.TryRemove(missKey, out _);
         }
 
-        // Stage 1: Exact /api/get when artist & duration are known
         if (!string.IsNullOrWhiteSpace(primaryArtist) && durationSeconds > 0)
         {
             var getUrl = $"https://lrclib.net/api/get?artist_name={Uri.EscapeDataString(primaryArtist)}&track_name={Uri.EscapeDataString(rawTrack)}&duration={durationSeconds}";
@@ -124,7 +123,6 @@ public sealed partial class LrclibService : IDisposable
             }
         }
 
-        // Stage 2: Cleaned /api/get if title changed after stripping feat/remaster suffixes
         if (!string.IsNullOrWhiteSpace(primaryArtist) &&
             durationSeconds > 0 &&
             !string.Equals(cleanTrack, rawTrack, StringComparison.OrdinalIgnoreCase))
@@ -137,7 +135,6 @@ public sealed partial class LrclibService : IDisposable
             }
         }
 
-        // Stage 3: Structured /api/search?artist_name=...&track_name=...
         if (!string.IsNullOrWhiteSpace(primaryArtist))
         {
             var searchUrl = $"https://lrclib.net/api/search?artist_name={Uri.EscapeDataString(primaryArtist)}&track_name={Uri.EscapeDataString(cleanTrack)}";
@@ -148,7 +145,6 @@ public sealed partial class LrclibService : IDisposable
             }
         }
 
-        // Stage 4: Broad /api/search?q=...
         var broadQuery = string.IsNullOrWhiteSpace(primaryArtist)
             ? cleanTrack
             : $"{primaryArtist} {cleanTrack}";
@@ -450,4 +446,3 @@ public sealed partial class LrclibService : IDisposable
         _http.Dispose();
     }
 }
-

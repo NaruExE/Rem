@@ -7,10 +7,6 @@ using REM.Models;
 
 namespace REM.Controls;
 
-/// <summary>
-/// Lightweight TextBlock renderer for Twitch chat lines supporting colored usernames,
-/// role badges, inline official Twitch emotes, and inline 7TV emotes.
-/// </summary>
 public sealed class ChatMessageTextBlock : TextBlock
 {
     public static readonly StyledProperty<TwitchChatMessage?> MessageProperty =
@@ -192,7 +188,6 @@ public sealed class ChatMessageTextBlock : TextBlock
             return DefaultUserBrush;
         }
 
-        // Lift overly dark Twitch name colors (e.g., #0000FF) so they remain legible on dark chat surfaces.
         var luma = 0.299 * color.R + 0.587 * color.G + 0.114 * color.B;
         if (luma < 95)
         {

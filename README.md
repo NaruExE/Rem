@@ -49,8 +49,8 @@ dotnet run --project REM/REM.csproj -c Release
 ```
 
 ### Updating REM
-- **Already on `v1.0.1` or newer:** Open **Settings -> General -> App Updates (GitHub)** (or click the update badge in the top bar when a new release drops). REM checks SHA-256 checksums against `update-manifest.json`, downloads **only the changed files** via HTTP Range requests (or falls back to the ZIP automatically), backs up your old files, swaps them safely, and leaves `%LocalAppData%\REM\` (your profiles, tokens, themes, playlists, and tools) untouched.
-- **Already on `v1.0.0`?** Grab [`Update-REM.cmd`](https://github.com/NaruExE/Rem/releases/latest/download/Update-REM.cmd) from the Latest Release, drop it into your REM folder next to `REM.exe` (or run it from anywhere and point it at your folder), and double-click it — same delta download + SHA-256 verification + automatic rollback safety, zero lost data.
+- **Already on `v1.0.1` or newer:** Open **Settings -> General -> App Updates (GitHub)** (or click the update badge in the top bar when a new release drops). REM restricts downloads to official GitHub release hosts, requires SHA-256 verification against `update-manifest.json` / `SHA256SUMS.txt` (failing closed if no checksum is available), downloads **only the changed files** via HTTP Range requests (or falls back to the verified ZIP automatically), backs up your old files, swaps them safely, and leaves `%LocalAppData%\REM\` (your profiles, tokens, themes, playlists, and tools) untouched.
+- **Already on `v1.0.0`?** Grab [`Update-REM.cmd`](https://github.com/NaruExE/Rem/releases/latest/download/Update-REM.cmd) from the Latest Release, drop it into your REM folder next to `REM.exe` (or run it from anywhere and point it at your folder), and double-click it — same GitHub-only host validation, mandatory SHA-256 verification, delta download, and automatic rollback safety, zero lost data.
 
 ---
 
@@ -109,9 +109,9 @@ Click any dropdown below if you want to set up the optional API modules or YouTu
 - **Windows Defender showed "Windows protected your PC"!**
   Because Microsoft wants ~$300/yr for a code-signing certificate and I am not paying that for a free app. Click **More info then Run anyway**, or build it straight from source if you're paranoid
 - **Where do `yt-dlp.exe`, `ffmpeg.exe`, `aria2c.exe`, `cloudflared.exe`, and `soloist.exe` come from?**
-  REM doesn't bloat the git repo with EXEs. The first time you actually use a feature that needs one, REM downloads the official release, checks the Windows PE header + SHA-256, and drops it into `%LocalAppData%\REM\Tools\`.
+  REM doesn't bloat the git repo with third-party downloaders. The first time you actually use a feature that needs one, REM downloads the official release, checks the Windows PE header plus pinned SHA-256 hashes, official `SHA2-256SUMS`/`checksums.sha256`, or native Authenticode publisher signatures, and drops it into `%LocalAppData%\REM\Tools\`.
 - **Where are my keys, playlists, and logs stored?**
-  Strictly on your PC under `%LocalAppData%\REM\rem.db` (API tokens & secrets are encrypted with **Windows DPAPI** `CurrentUser` scope), `%LocalAppData%\REM\Logs\`, and `%LocalAppData%\REM\Tools\`. Nothing ever leaves your machine.
+  Strictly on your PC under `%LocalAppData%\REM\rem.db` (API tokens & secrets are encrypted with **Windows DPAPI** `CurrentUser` scope, failing closed if DPAPI protection fails; profile passwords use PBKDF2-SHA256), `%LocalAppData%\REM\Logs\`, and `%LocalAppData%\REM\Tools\`. REM runs zero telemetry and has no central server — the only outbound network calls are direct requests to the third-party services/tools you choose to enable: Spotify, Last.fm, LRCLIB, YouTube, Twitch, TMDB, GitHub, and Cloudflare.
 
 ---
 

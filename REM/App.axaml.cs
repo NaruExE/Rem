@@ -24,6 +24,7 @@ public sealed class App : Application
     private VideoMediaResolverService? _videoResolverService;
     private VideoPlayerService? _videoPlayerService;
     private TmdbService? _tmdbService;
+    private SponsorBlockService? _sponsorBlockService;
     private ModuleManager? _moduleManager;
     private ImageAssetService? _imageAssets;
     private ActionLogService? _actionLog;
@@ -66,6 +67,7 @@ public sealed class App : Application
             _videoResolverService = new VideoMediaResolverService(_ytDlpService, _actionLog);
             _videoPlayerService = new VideoPlayerService(_database, _videoResolverService, _actionLog);
             _tmdbService = new TmdbService(_database, _actionLog);
+            _sponsorBlockService = new SponsorBlockService(_actionLog);
 
             _moduleManager = new ModuleManager(
                 _database,
@@ -81,7 +83,8 @@ public sealed class App : Application
                 _lrclibService,
                 _videoResolverService,
                 _videoPlayerService,
-                _tmdbService);
+                _tmdbService,
+                _sponsorBlockService);
 
             AttachUnhandledExceptionHandlers();
 
@@ -121,7 +124,17 @@ public sealed class App : Application
                 _soloistService,
                 _moduleManager.AudioEngine,
                 _actionLog,
-                _moduleManager.VideoPlayerModule.Engine);
+                _moduleManager.VideoPlayerModule.Engine,
+                _database,
+                _moduleManager.StreamWatcherModule.Engine,
+                onAudioNext: () => _moduleManager.AudioStreamerModule.PlayNextFromQueueAsync(),
+                onAudioPrev: () => _moduleManager.AudioStreamerModule.PlayPreviousFromQueueAsync(),
+                onStreamWatchNext: () => _moduleManager.StreamWatcherModule.PlayNextFromQueueAsync(),
+                onStreamWatchPrev: () => _moduleManager.StreamWatcherModule.PlayPreviousFromQueueAsync(),
+                hasAudioQueueNext: () => _moduleManager.AudioStreamerModule.Queue.HasNext,
+                hasStreamWatchQueueNext: () => _moduleManager.StreamWatcherModule.Queue.HasNext);
+
+            _moduleManager.GlobalMediaKeySettingChanged = () => _taskbarMedia?.RefreshGlobalHotkeysEnabled();
 
             var icon = _imageAssets.TryLoadWindowIcon();
             if (icon is not null)
@@ -179,6 +192,7 @@ public sealed class App : Application
                 _trayService?.Dispose();
                 _mainViewModel?.Shutdown();
                 _updateService?.Dispose();
+                _sponsorBlockService?.Dispose();
                 _tmdbService?.Dispose();
                 _videoPlayerService?.Dispose();
                 _soloistService?.Dispose();

@@ -9,4 +9,3 @@ public partial class DialogOverlayView : UserControl
         InitializeComponent();
     }
 }
-

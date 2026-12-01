@@ -31,7 +31,6 @@ public sealed partial class TwitchChatSegment : ObservableObject
     public string? EmoteKey { get; }
     public bool IsSevenTv { get; }
 
-    // Owned and disposed exclusively by TwitchEmoteCacheService.
     [ObservableProperty]
     private Bitmap? _emoteBitmap;
 }

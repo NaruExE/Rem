@@ -372,7 +372,6 @@ public sealed class LastFmService : IDisposable
 
         if (preferDeepCuts && similar.Count > 12)
         {
-            // Skip top ultra-mainstream picks when Deep Cuts mode is active.
             similar = similar.Skip(Math.Min(6, similar.Count / 4)).Take(limit).ToList();
         }
 
@@ -633,4 +632,3 @@ public sealed class LastFmService : IDisposable
         _http.Dispose();
     }
 }
-

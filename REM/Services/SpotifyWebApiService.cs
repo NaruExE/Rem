@@ -78,6 +78,7 @@ public sealed class SpotifyWebApiService : IDisposable
 
     public string? UserDisplayName => _database.GetSetting(DatabaseService.KeySpotifyUserDisplayName);
     public string? LastApiError { get; private set; }
+    // spotify slams 429s hard if you spam requests, respect Retry-After instead of hammering
     public bool IsRateLimited => DateTimeOffset.UtcNow < _rateLimitedUntilUtc;
     public int RateLimitRemainingSeconds => Math.Max(0, (int)Math.Ceiling((_rateLimitedUntilUtc - DateTimeOffset.UtcNow).TotalSeconds));
 
@@ -290,7 +291,6 @@ public sealed class SpotifyWebApiService : IDisposable
         return list;
     }
 
-    // Feb 2026 Web API spec: GET /v1/playlists/{id}/items (NOT /tracks) with public embed fallback + pagination
     public async Task<PlaylistItemsResult> GetPlaylistItemsAsync(
         string playlistId,
         string? playlistUri,
@@ -376,8 +376,6 @@ public sealed class SpotifyWebApiService : IDisposable
             return (tracks, total, hasMore, false);
         }
 
-        // Spotify's Dev Mode Web API blocks reading playlists owned by other users or Spotify itself;
-        // fall back cleanly to Spotify's public embed metadata so all public playlists still show & play.
         var embedTracks = await FetchPlaylistEmbedTracksAsync(playlistId, playlistUri, cancellationToken).ConfigureAwait(false);
         if (embedTracks.Count > 0)
         {
@@ -571,7 +569,6 @@ public sealed class SpotifyWebApiService : IDisposable
         return (list, total, hasMore);
     }
 
-    // Feb 2026 Web API spec: GET /v1/me/library/contains?uris=...
     public async Task<bool?> IsTrackLikedAsync(string trackUri, CancellationToken cancellationToken)
     {
         var token = await EnsureAccessTokenAsync(cancellationToken).ConfigureAwait(false);
@@ -597,7 +594,6 @@ public sealed class SpotifyWebApiService : IDisposable
         return null;
     }
 
-    // Feb 2026 Web API spec: PUT/DELETE /v1/me/library?uris=...
     public async Task<bool> SetTrackLikedAsync(string trackUri, bool liked, CancellationToken cancellationToken)
     {
         var token = await EnsureAccessTokenAsync(cancellationToken).ConfigureAwait(false);
@@ -612,7 +608,6 @@ public sealed class SpotifyWebApiService : IDisposable
         return resp.IsSuccessStatusCode;
     }
 
-    // Feb 2026 Web API spec: batch GET /v1/me/library/contains?uris=... (chunks of 40)
     public async Task<Dictionary<string, bool>> CheckTracksLikedBatchAsync(
         IEnumerable<string> trackUris,
         CancellationToken cancellationToken)
@@ -671,7 +666,6 @@ public sealed class SpotifyWebApiService : IDisposable
         return result;
     }
 
-    // Feb 2026 Web API spec: POST /v1/playlists/{id}/items
     public async Task<(bool Success, bool NeedsReauth, string? Error)> AddTrackToPlaylistAsync(
         string playlistId,
         string trackUri,
@@ -728,7 +722,6 @@ public sealed class SpotifyWebApiService : IDisposable
         }
     }
 
-    // Feb 2026 Web API spec: GET /v1/search strict limit=10 cap
     public async Task<List<SpotifyTrackItem>> SearchTracksAsync(
         string query,
         int limit,
@@ -1002,7 +995,6 @@ public sealed class SpotifyWebApiService : IDisposable
         return doc is null ? null : ParseArtistObject(doc.RootElement);
     }
 
-    // Feb 2026 Web API spec: GET /artists/{id}/albums strict limit <= 10
     public async Task<List<SpotifyAlbumItem>> GetArtistAlbumsAsync(
         string artistId,
         int limit,
@@ -1035,7 +1027,6 @@ public sealed class SpotifyWebApiService : IDisposable
         return list;
     }
 
-    // Feb 2026 Web API removed GET /artists/{id}/top-tracks for Dev Mode; build playable top tracks from the artist's albums ranked by Last.fm.
     public async Task<List<SpotifyTrackItem>> GetArtistTopTracksAsync(
         string artistId,
         string artistName,
@@ -1525,7 +1516,6 @@ public sealed class SpotifyWebApiService : IDisposable
         }
         catch
         {
-            // Fall through to HTTP fetch if disk read fails.
         }
 
         try
@@ -1578,7 +1568,6 @@ public sealed class SpotifyWebApiService : IDisposable
         }
         catch
         {
-            // Ignore transient locks.
         }
     }
 
@@ -1613,7 +1602,6 @@ public sealed class SpotifyWebApiService : IDisposable
         }
         catch
         {
-            // Ignore cache write errors.
         }
     }
 
@@ -1641,13 +1629,11 @@ public sealed class SpotifyWebApiService : IDisposable
                 }
                 catch
                 {
-                    // Skip locked file.
                 }
             }
         }
         catch
         {
-            // Ignore pruning errors.
         }
     }
 
@@ -2120,4 +2106,3 @@ public sealed class SpotifyWebApiService : IDisposable
             .Replace('+', '-')
             .Replace('/', '_');
 }
-

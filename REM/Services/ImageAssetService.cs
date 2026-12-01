@@ -158,7 +158,6 @@ public sealed class ImageAssetService : IDisposable
         }
         catch
         {
-            // Ignore cleanup failure for locked or missing files.
         }
     }
 

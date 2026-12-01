@@ -17,4 +17,3 @@ public sealed class ThemeDescriptor
 
     public override string ToString() => DisplayName;
 }
-

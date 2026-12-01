@@ -2277,14 +2277,12 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
         }
         else if (wasPlaying && !nowPlaying)
         {
-            // Freeze exact live timestamp on pause instead of resetting to 0.
             var elapsed = (long)Math.Max(0, (DateTimeOffset.UtcNow - _anchorTimestamp).TotalMilliseconds);
             _anchorPositionMs = Math.Clamp(_anchorPositionMs + elapsed, 0, (long)(durSec * 1000));
             _anchorTimestamp = DateTimeOffset.UtcNow;
         }
         else if (!wasPlaying && nowPlaying)
         {
-            // Resume timer cleanly from the frozen pause position.
             _anchorTimestamp = DateTimeOffset.UtcNow;
         }
 
@@ -2923,7 +2921,6 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
         }
         catch
         {
-            // Ignore transient liked-state sync error.
         }
     }
 
@@ -3265,7 +3262,6 @@ public sealed partial class SpotifyViewModel : ObservableObject, IDisposable
 
         _activeLyricIndex = activeIdx;
 
-        // Only update the prior active line and the range between prevIdx and activeIdx.
         if (prevIdx >= 0 && prevIdx < LyricLines.Count)
         {
             LyricLines[prevIdx].IsActive = false;

@@ -326,7 +326,6 @@ public sealed partial class MoviesTvViewModel : ObservableObject, IDisposable
 
     public bool HasStatusToast => !string.IsNullOrWhiteSpace(StatusToast);
 
-    // Detail View State
     [ObservableProperty]
     private string _detailTitle = string.Empty;
 
@@ -385,7 +384,6 @@ public sealed partial class MoviesTvViewModel : ObservableObject, IDisposable
     private int _detailLastSeason = 1;
     private int _detailLastEpisode = 1;
 
-    // Player View State
     [ObservableProperty]
     private string _playerTitle = string.Empty;
 
@@ -412,7 +410,6 @@ public sealed partial class MoviesTvViewModel : ObservableObject, IDisposable
 
     private string? _currentPlayerUrl;
 
-    // Settings Modal State
     [ObservableProperty]
     private bool _isSettingsOpen;
 

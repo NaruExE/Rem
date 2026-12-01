@@ -31,7 +31,6 @@
   <Border x:Name="RootFrame" Padding="0">
     <Grid RowDefinitions="Auto,*">
 
-      <!-- Custom Discord-Style Themed Titlebar -->
       <Border Grid.Row="0"
               x:Name="CustomTitleBar"
               Height="32"
@@ -59,10 +58,8 @@
                        VerticalAlignment="Center" />
           </StackPanel>
 
-          <!-- Drag Area Spacer -->
           <Border Grid.Column="1" Background="Transparent" />
 
-          <!-- Window Controls -->
           <StackPanel Grid.Column="2" Orientation="Horizontal">
             <Button Classes="rem-soft"
                     Command="{Binding PromptOrInstallUpdateCommand}"
@@ -106,7 +103,6 @@
         </Grid>
       </Border>
 
-      <!-- App Content + Overlays -->
       <Grid Grid.Row="1">
         <TransitioningContentControl Content="{Binding CurrentScreen}">
           <TransitioningContentControl.PageTransition>
@@ -114,7 +110,6 @@
           </TransitioningContentControl.PageTransition>
         </TransitioningContentControl>
 
-        <!-- Global Settings Overlay -->
         <Border IsVisible="{Binding IsSettingsOpen}"
                 Classes="modal-overlay"
                 Padding="24">
@@ -129,7 +124,6 @@
           </ContentControl>
         </Border>
 
-        <!-- Global Case-Specific Dialog Overlay -->
         <Border IsVisible="{Binding DialogService.IsDialogOpen}"
                 Classes="modal-overlay"
                 Padding="24">

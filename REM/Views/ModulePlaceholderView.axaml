@@ -6,7 +6,6 @@
              x:DataType="mod:ModulePlaceholderViewModel">
 
   <Grid RowDefinitions="Auto,*" Background="{DynamicResource AppBackgroundBrush}">
-    <!-- Hideable Top Module Status & Controls Bar -->
     <Border Grid.Row="0"
             IsVisible="{Binding IsHeaderVisible}"
             Background="{DynamicResource SurfaceBrush}"
@@ -95,7 +94,6 @@
       </Grid>
     </Border>
 
-    <!-- Main App Workspace + Discreet Show-Bar Button when Hidden -->
     <Grid Grid.Row="1">
       <ScrollViewer Padding="28">
         <StackPanel Spacing="16" MaxWidth="720" HorizontalAlignment="Left">

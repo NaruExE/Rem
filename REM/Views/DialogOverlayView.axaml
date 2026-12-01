@@ -9,7 +9,6 @@
           ClipToBounds="True">
     <Grid RowDefinitions="Auto,Auto,Auto">
 
-      <!-- Header -->
       <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="20,18,16,0">
         <Grid Width="34" Height="34" VerticalAlignment="Center">
           <Border CornerRadius="{DynamicResource ControlCornerRadius}"
@@ -62,7 +61,6 @@
         </Button>
       </Grid>
 
-      <!-- Message & Optional Details + Right-leaning Rem above Error Box / Footer Line -->
       <Grid Grid.Row="1" RowDefinitions="Auto,Auto">
         <Grid Grid.Row="0" Margin="20,12,20,0" ZIndex="0">
           <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
@@ -75,7 +73,6 @@
                     IsVisible="{Binding ShowTopRightErrorRem}" />
           </Grid>
 
-          <!-- For Error dialogs, Rem peeks on the top-right right above the error box (or footer divider) -->
           <Image Source="{Binding RemArtBitmap}"
                  Height="74"
                  Stretch="Uniform"
@@ -85,7 +82,6 @@
                  IsHitTestVisible="False"
                  IsVisible="{Binding ShowTopRightErrorRem}" />
 
-          <!-- For Info dialogs, Rem leans on the right above the footer divider line -->
           <Image Source="{Binding RemArtBitmap}"
                  Height="68"
                  Stretch="Uniform"
@@ -96,7 +92,6 @@
                  IsVisible="{Binding ShowRightInfoRem}" />
         </Grid>
 
-        <!-- Error/Warning/Info Details Box (ZIndex 1 with opaque surface so Error Rem emerges behind its top border) -->
         <Border Grid.Row="1"
                 ZIndex="1"
                 Margin="20,0,20,12"
@@ -113,7 +108,6 @@
         </Border>
       </Grid>
 
-      <!-- Footer (ZIndex 1 with 1px top border so Info Rem leans cleanly behind it) -->
       <Border Grid.Row="2"
               ZIndex="1"
               Background="{DynamicResource SurfaceBrush}"
@@ -174,4 +168,3 @@
     </Grid>
   </Border>
 </UserControl>
-

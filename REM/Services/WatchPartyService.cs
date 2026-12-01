@@ -10,13 +10,9 @@ using REM.Modules;
 
 namespace REM.Services;
 
-/// <summary>
-/// Lightweight peer room server/client using raw TcpListener RFC-6455 WebSocket upgrade (no admin needed),
-/// optional Cloudflare Quick Tunnel (CGNAT bypass for Egypt), Direct LAN / Radmin IP mode, and VLC playback sync.
-/// </summary>
 public sealed class WatchPartyService : IDisposable
 {
-    private sealed class ConnectedPeer
+    internal sealed class ConnectedPeer
     {
         public required Guid Id { get; init; }
         public required WebSocket Socket { get; init; }
@@ -29,7 +25,9 @@ public sealed class WatchPartyService : IDisposable
     private const long DriftToleranceMs = 900;
     private const int MaxChatHistory = 150;
     private const int MaxPeers = 12;
+    private const int MaxPendingHandshakes = 8;
     private const int MaxPinFailures = 5;
+    private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(8);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -40,6 +38,7 @@ public sealed class WatchPartyService : IDisposable
     private readonly List<ConnectedPeer> _peers = [];
     private readonly List<WatchPartyChatMessage> _chatHistory = [];
     private readonly Dictionary<string, (int Count, DateTimeOffset LockedUntilUtc)> _pinFailuresByIp = new(StringComparer.Ordinal);
+    private int _pendingHandshakes;
 
     private TcpListener? _listener;
     private ClientWebSocket? _clientSocket;
@@ -48,6 +47,7 @@ public sealed class WatchPartyService : IDisposable
     private bool _vlcHooked;
 
     private WatchPartyRole _role = WatchPartyRole.None;
+    private WatchPartyConnectionMode _hostMode = WatchPartyConnectionMode.CloudflareTunnel;
     private string _nickname = "Host";
     private string _roomPin = string.Empty;
     private string _sessionToken = string.Empty;
@@ -70,6 +70,13 @@ public sealed class WatchPartyService : IDisposable
         _videoPlayerModule = videoPlayerModule;
         _actionLog = actionLog;
         _tunnel = new CloudflaredTunnelService(actionLog);
+    }
+
+    internal WatchPartyService()
+    {
+        _videoPlayerModule = null!;
+        _actionLog = null!;
+        _tunnel = null!;
     }
 
     public WatchPartyRole Role => _role;
@@ -136,9 +143,11 @@ public sealed class WatchPartyService : IDisposable
         _roomPin = pin?.Trim() ?? string.Empty;
         _sessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
         _role = WatchPartyRole.Host;
+        _hostMode = mode;
         lock (_peersLock)
         {
             _pinFailuresByIp.Clear();
+            _pendingHandshakes = 0;
         }
 
         var cts = new CancellationTokenSource();
@@ -146,7 +155,8 @@ public sealed class WatchPartyService : IDisposable
 
         try
         {
-            var listener = new TcpListener(IPAddress.Any, 0);
+            var bindAddress = ResolveHostBindAddress(mode);
+            var listener = new TcpListener(bindAddress, 0);
             listener.Start();
             _listener = listener;
 
@@ -166,7 +176,7 @@ public sealed class WatchPartyService : IDisposable
                     SetStatus,
                     cancellationToken).ConfigureAwait(false);
                 _roomUrl = $"{baseWss.TrimEnd('/')}/{_sessionToken}";
-                SetStatus($"Hosting via Cloudflare · LAN fallback: ws://{lanIp}:{port}/ws/{_sessionToken}");
+                SetStatus("Hosting via Cloudflare Tunnel (loopback-only local listener)");
             }
             else
             {
@@ -464,7 +474,7 @@ public sealed class WatchPartyService : IDisposable
         {
         }
 
-        _tunnel.Dispose();
+        _tunnel?.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -500,80 +510,91 @@ public sealed class WatchPartyService : IDisposable
         NetworkStream? stream = null;
         WebSocket? ws = null;
         ConnectedPeer? peer = null;
+        var pendingReserved = false;
 
         try
         {
+            if (!TryReserveHandshakeSlot())
+            {
+                try
+                {
+                    using var rejectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    rejectCts.CancelAfter(TimeSpan.FromSeconds(2));
+                    stream = tcp.GetStream();
+                    var fullResp = Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(fullResp, rejectCts.Token).ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+
+                tcp.Dispose();
+                return;
+            }
+
+            pendingReserved = true;
             tcp.NoDelay = true;
             stream = tcp.GetStream();
 
-            var headerText = await ReadHttpHeaderAsync(stream, ct).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(headerText))
+            string? headerText;
+            using (var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                tcp.Dispose();
-                return;
+                handshakeCts.CancelAfter(HandshakeTimeout);
+                headerText = await ReadHttpHeaderAsync(stream, handshakeCts.Token).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(headerText))
+                {
+                    tcp.Dispose();
+                    return;
+                }
+
+                var wsKey = ExtractHeaderValue(headerText, "Sec-WebSocket-Key");
+                if (string.IsNullOrWhiteSpace(wsKey))
+                {
+                    var body = Encoding.UTF8.GetBytes("REM Watch-Party WebSocket endpoint active.");
+                    var okHeader = Encoding.ASCII.GetBytes(
+                        $"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(okHeader, handshakeCts.Token).ConfigureAwait(false);
+                    await stream.WriteAsync(body, handshakeCts.Token).ConfigureAwait(false);
+                    tcp.Dispose();
+                    return;
+                }
+
+                var reqPath = ExtractRequestPath(headerText);
+                var expectedPath = $"/ws/{_sessionToken}";
+                if (!string.Equals(reqPath.TrimEnd('/'), expectedPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    var deny = Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(deny, handshakeCts.Token).ConfigureAwait(false);
+                    tcp.Dispose();
+                    return;
+                }
+
+                var acceptHash = Convert.ToBase64String(
+                    SHA1.HashData(Encoding.ASCII.GetBytes(wsKey.Trim() + WebSocketGuid)));
+
+                var handshakeResponse = Encoding.ASCII.GetBytes(
+                    "HTTP/1.1 101 Switching Protocols\r\n" +
+                    "Upgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\n" +
+                    $"Sec-WebSocket-Accept: {acceptHash}\r\n\r\n");
+                await stream.WriteAsync(handshakeResponse, handshakeCts.Token).ConfigureAwait(false);
+                await stream.FlushAsync(handshakeCts.Token).ConfigureAwait(false);
             }
 
-            var wsKey = ExtractHeaderValue(headerText, "Sec-WebSocket-Key");
-            if (string.IsNullOrWhiteSpace(wsKey))
-            {
-                var body = Encoding.UTF8.GetBytes("REM Watch-Party WebSocket endpoint active.");
-                var okHeader = Encoding.ASCII.GetBytes(
-                    $"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n");
-                await stream.WriteAsync(okHeader, ct).ConfigureAwait(false);
-                await stream.WriteAsync(body, ct).ConfigureAwait(false);
-                tcp.Dispose();
-                return;
-            }
-
-            var reqPath = ExtractRequestPath(headerText);
-            var expectedPath = $"/ws/{_sessionToken}";
-            if (!string.Equals(reqPath.TrimEnd('/'), expectedPath, StringComparison.OrdinalIgnoreCase))
-            {
-                var deny = Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                await stream.WriteAsync(deny, ct).ConfigureAwait(false);
-                tcp.Dispose();
-                return;
-            }
-
-            bool roomFull;
-            lock (_peersLock)
-            {
-                roomFull = _peers.Count >= MaxPeers;
-            }
-
-            if (roomFull)
-            {
-                var fullResp = Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                await stream.WriteAsync(fullResp, ct).ConfigureAwait(false);
-                tcp.Dispose();
-                return;
-            }
-
-            var remoteIp = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "unknown";
-
-            var acceptHash = Convert.ToBase64String(
-                SHA1.HashData(Encoding.ASCII.GetBytes(wsKey.Trim() + WebSocketGuid)));
-
-            var handshakeResponse = Encoding.ASCII.GetBytes(
-                "HTTP/1.1 101 Switching Protocols\r\n" +
-                "Upgrade: websocket\r\n" +
-                "Connection: Upgrade\r\n" +
-                $"Sec-WebSocket-Accept: {acceptHash}\r\n\r\n");
-            await stream.WriteAsync(handshakeResponse, ct).ConfigureAwait(false);
-            await stream.FlushAsync(ct).ConfigureAwait(false);
+            var remoteAddr = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address;
+            var connectionId = Guid.NewGuid();
+            var rateLimitKey = ResolveRateLimitClientKey(_hostMode, remoteAddr, headerText, connectionId);
 
             ws = WebSocket.CreateFromStream(stream, isServer: true, subProtocol: null, keepAliveInterval: TimeSpan.FromSeconds(20));
             peer = new ConnectedPeer
             {
-                Id = Guid.NewGuid(),
+                Id = connectionId,
                 Socket = ws,
                 SendLock = new SemaphoreSlim(1, 1)
             };
 
-            lock (_peersLock)
-            {
-                _peers.Add(peer);
-            }
+            PromotePendingSlotToPeer(peer);
+            pendingReserved = false;
 
             var buffer = new byte[16 * 1024];
             var ms = new MemoryStream();
@@ -607,7 +628,7 @@ public sealed class WatchPartyService : IDisposable
                 var packet = JsonSerializer.Deserialize<WatchPartyPacket>(json, JsonOptions);
                 if (packet is not null)
                 {
-                    await HandleHostPacketAsync(peer, remoteIp, packet, ct).ConfigureAwait(false);
+                    await HandleHostPacketAsync(peer, rateLimitKey, packet, ct).ConfigureAwait(false);
                 }
             }
         }
@@ -616,6 +637,11 @@ public sealed class WatchPartyService : IDisposable
         }
         finally
         {
+            if (pendingReserved)
+            {
+                ReleasePendingSlot();
+            }
+
             if (peer is not null)
             {
                 var wasAuth = peer.Authenticated;
@@ -639,6 +665,139 @@ public sealed class WatchPartyService : IDisposable
             stream?.Dispose();
             tcp.Dispose();
         }
+    }
+
+    internal int CurrentActivePeerCount { get { lock (_peersLock) return _peers.Count; } }
+    internal int CurrentPendingHandshakeCount { get { lock (_peersLock) return _pendingHandshakes; } }
+
+    internal bool TryReserveHandshakeSlot()
+    {
+        // reserve slot BEFORE reading HTTP headers or 50 connections race past MaxPeers
+        lock (_peersLock)
+        {
+            if (_pendingHandshakes >= MaxPendingHandshakes ||
+                (_peers.Count + _pendingHandshakes) >= MaxPeers)
+            {
+                return false;
+            }
+
+            _pendingHandshakes++;
+            return true;
+        }
+    }
+
+    internal void PromotePendingSlotToPeer(ConnectedPeer peer)
+    {
+        lock (_peersLock)
+        {
+            _pendingHandshakes = Math.Max(0, _pendingHandshakes - 1);
+            _peers.Add(peer);
+        }
+    }
+
+    internal void ReleasePendingSlot()
+    {
+        lock (_peersLock)
+        {
+            _pendingHandshakes = Math.Max(0, _pendingHandshakes - 1);
+        }
+    }
+
+    internal static IPAddress ResolveHostBindAddress(WatchPartyConnectionMode mode) =>
+        // do NOT bind Any behind cloudflared or everyone on campus wifi hits the raw socket
+        mode == WatchPartyConnectionMode.CloudflareTunnel ? IPAddress.Loopback : IPAddress.Any;
+
+    internal static bool VerifyPinConstantTime(string expectedPin, string? providedPin)
+    {
+        var expHash = SHA256.HashData(Encoding.UTF8.GetBytes(expectedPin ?? string.Empty));
+        var gotHash = SHA256.HashData(Encoding.UTF8.GetBytes(providedPin?.Trim() ?? string.Empty));
+        return CryptographicOperations.FixedTimeEquals(expHash, gotHash);
+    }
+
+    internal static string ResolveRateLimitClientKey(
+        WatchPartyConnectionMode hostMode,
+        IPAddress? remoteAddr,
+        string headers,
+        Guid connectionId)
+    {
+        if (hostMode == WatchPartyConnectionMode.CloudflareTunnel &&
+            remoteAddr is not null &&
+            IPAddress.IsLoopback(remoteAddr))
+        {
+            var cfIpRaw = ExtractHeaderValue(headers, "CF-Connecting-IP");
+            if (!string.IsNullOrWhiteSpace(cfIpRaw) && IPAddress.TryParse(cfIpRaw.Trim(), out var parsedCf))
+            {
+                return "cf:" + parsedCf;
+            }
+
+            return "conn:" + connectionId.ToString("N");
+        }
+
+        return remoteAddr?.ToString() ?? ("conn:" + connectionId.ToString("N"));
+    }
+
+    internal static bool IsSafeRemoteMediaUrl(string? value)
+    {
+        // stop random peers from forcing everyone's VLC onto 127.0.0.1 / router LAN IPs / file://
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return false;
+        }
+
+        var host = uri.DnsSafeHost.Trim().TrimEnd('.');
+        if (string.IsNullOrWhiteSpace(host) ||
+            string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith(".local", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (IPAddress.TryParse(host, out var ip))
+        {
+            if (ip.IsIPv4MappedToIPv6)
+            {
+                ip = ip.MapToIPv4();
+            }
+
+            if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
+            {
+                return false;
+            }
+
+            var bytes = ip.GetAddressBytes();
+            if (ip.AddressFamily == AddressFamily.InterNetwork && bytes.Length == 4)
+            {
+                if (bytes[0] == 0 ||
+                    bytes[0] == 10 ||
+                    bytes[0] == 127 ||
+                    (bytes[0] == 169 && bytes[1] == 254) ||
+                    (bytes[0] == 172 && bytes[1] is >= 16 and <= 31) ||
+                    (bytes[0] == 192 && bytes[1] == 168) ||
+                    (bytes[0] == 100 && bytes[1] is >= 64 and <= 127))
+                {
+                    return false;
+                }
+            }
+            else if (ip.AddressFamily == AddressFamily.InterNetworkV6 && bytes.Length == 16)
+            {
+                if (ip.IsIPv6LinkLocal ||
+                    ip.IsIPv6SiteLocal ||
+                    ip.IsIPv6Multicast ||
+                    (bytes[0] & 0xFE) == 0xFC)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private static string ExtractRequestPath(string headers)
@@ -678,10 +837,20 @@ public sealed class WatchPartyService : IDisposable
             }
 
             if (!string.IsNullOrEmpty(_roomPin) &&
-                !string.Equals(_roomPin, packet.Pin?.Trim(), StringComparison.Ordinal))
+                !VerifyPinConstantTime(_roomPin, packet.Pin))
             {
                 lock (_peersLock)
                 {
+                    if (_pinFailuresByIp.Count > 256)
+                    {
+                        var stale = _pinFailuresByIp
+                            .Where(kv => kv.Value.LockedUntilUtc <= nowUtc && kv.Value.Count < MaxPinFailures)
+                            .Select(kv => kv.Key)
+                            .ToList();
+                        foreach (var k in stale) _pinFailuresByIp.Remove(k);
+                        if (_pinFailuresByIp.Count > 512) _pinFailuresByIp.Clear();
+                    }
+
                     var prev = _pinFailuresByIp.TryGetValue(remoteIp, out var cur) ? cur.Count : 0;
                     var nextCount = prev + 1;
                     _pinFailuresByIp[remoteIp] = nextCount >= MaxPinFailures
@@ -711,7 +880,7 @@ public sealed class WatchPartyService : IDisposable
                 PositionMs: engine.PositionMs,
                 IsPaused: !engine.IsPlaying,
                 Speed: engine.PlaybackSpeed,
-                MediaUrl: currentSrc is not null && IsHttpUrl(currentSrc) ? currentSrc : null,
+                MediaUrl: currentSrc is not null && IsSafeRemoteMediaUrl(currentSrc) ? currentSrc : null,
                 MediaTitle: engine.CurrentTitle,
                 Peers: names,
                 SentUnixMs: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -763,7 +932,6 @@ public sealed class WatchPartyService : IDisposable
             return;
         }
 
-        // Sync or media load packets: apply locally and relay to other guests.
         await ApplyRemoteSyncPacketAsync(packet).ConfigureAwait(false);
         await BroadcastToPeersAsync(packet, sender.Id, ct).ConfigureAwait(false);
     }
@@ -887,7 +1055,7 @@ public sealed class WatchPartyService : IDisposable
 
         if (string.Equals(packet.Type, "load_url", StringComparison.Ordinal) &&
             !string.IsNullOrWhiteSpace(packet.MediaUrl) &&
-            IsHttpUrl(packet.MediaUrl))
+            IsSafeRemoteMediaUrl(packet.MediaUrl))
         {
             SuppressOutboundFor(3500);
             _lastSourceUrl = packet.MediaUrl;
@@ -903,7 +1071,6 @@ public sealed class WatchPartyService : IDisposable
                 await engine.SetPlaybackSpeedAsync(packet.Speed).ConfigureAwait(false);
             }
 
-            // Resync against Host's live clock right after yt-dlp / stream resolution finishes.
             if (_role == WatchPartyRole.Client)
             {
                 SuppressOutboundFor(1500);

@@ -8,9 +8,6 @@ using REM.Views;
 
 namespace REM.Modules;
 
-/// <summary>
-/// Manages the Video Player (VLC) module lifecycle, SQLite playlists, and auto-advance playback.
-/// </summary>
 public sealed class VideoPlayerModule : IAppModule, IHeaderConfigurableModule, ICloseableModule, IFullscreenModule
 {
     private readonly DatabaseService _database;
@@ -361,7 +358,6 @@ public sealed class VideoPlayerModule : IAppModule, IHeaderConfigurableModule, I
         }
         catch
         {
-            // Ignore teardown race.
         }
 
         SetState(ModuleState.Stopped);

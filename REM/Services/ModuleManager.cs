@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Threading;
 using REM.Modules;
 
 namespace REM.Services;
@@ -32,7 +33,8 @@ public sealed class ModuleManager : IDisposable, IDownloadDispatcher
         LrclibService lrclib,
         VideoMediaResolverService videoResolver,
         VideoPlayerService videoPlayer,
-        TmdbService tmdb)
+        TmdbService tmdb,
+        SponsorBlockService sponsorBlock)
     {
         _spotifyModule = new SpotifyModule(
             database,
@@ -52,6 +54,7 @@ public sealed class ModuleManager : IDisposable, IDownloadDispatcher
             ytDlp,
             youtube,
             twitch,
+            lrclib,
             this);
 
         _videoPlayer = new VideoPlayerModule(
@@ -69,6 +72,7 @@ public sealed class ModuleManager : IDisposable, IDownloadDispatcher
             youtube,
             twitch,
             videoResolver,
+            sponsorBlock,
             this);
 
         _moviesTvModule = new MoviesTvModule(
@@ -110,15 +114,43 @@ public sealed class ModuleManager : IDisposable, IDownloadDispatcher
         {
             module.StateChanged += OnModuleStateChanged;
         }
+
+        _audioStreamer.SwitchToStreamWatcherRequested = payload =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                _audioStreamer.Kill();
+                NavigateToModuleRequested?.Invoke(_streamWatcher.Id);
+                _ = _streamWatcher.AcceptHandoffAsync(payload);
+            });
+
+        _streamWatcher.SwitchToAudioStreamerRequested = payload =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                _streamWatcher.Kill();
+                NavigateToModuleRequested?.Invoke(_audioStreamer.Id);
+                _ = _audioStreamer.AcceptHandoffAsync(payload);
+            });
+
+        _streamWatcher.SendToWatchPartyRequested = url =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                _watchParty.SetIncomingMediaUrl(url);
+                NavigateToModuleRequested?.Invoke(_watchParty.Id);
+            });
     }
 
     public IReadOnlyList<IAppModule> AllModules => _modules;
     internal AudioPlaybackEngine AudioEngine => _audioStreamer.AudioEngine;
+    internal AudioStreamerModule AudioStreamerModule => _audioStreamer;
+    internal StreamWatcherModule StreamWatcherModule => _streamWatcher;
     internal VideoPlayerModule VideoPlayerModule => _videoPlayer;
     internal MoviesTvModule MoviesTvModule => _moviesTvModule;
     internal MediaGrabberModule MediaGrabberModule => _mediaGrabber;
     internal MediaStudioModule MediaStudioModule => _mediaStudio;
     internal WatchPartyModule WatchPartyModule => _watchParty;
+
+    public Action<string>? NavigateToModuleRequested { get; set; }
+    public Action? GlobalMediaKeySettingChanged { get; set; }
 
     public Task EnqueueAsync(string url, string? title, string formatPreset, CancellationToken cancellationToken = default) =>
         _mediaGrabber.EnqueueFromDispatcherAsync(url, title, formatPreset, cancellationToken);
@@ -153,6 +185,7 @@ public sealed class ModuleManager : IDisposable, IDownloadDispatcher
         {
             _audioStreamer.RefreshSettings();
             _streamWatcher.RefreshSettings();
+            GlobalMediaKeySettingChanged?.Invoke();
         }
         else if (string.Equals(moduleId, _spotifyModule.Id, StringComparison.Ordinal))
         {

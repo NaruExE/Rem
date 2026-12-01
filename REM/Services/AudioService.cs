@@ -159,7 +159,6 @@ public sealed class AudioService : IDisposable
             }
             catch
             {
-                // Ignore audio device stop errors during cleanup.
             }
 
             waveOut.Dispose();
@@ -202,7 +201,6 @@ public sealed class AudioService : IDisposable
             }
             catch
             {
-                // Ignore disposal errors.
             }
         }
 

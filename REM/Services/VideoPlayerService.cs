@@ -6,10 +6,6 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Dedicated hardware-decoded LibVLC video playback engine with strictly async controls,
-/// embedded audio/subtitle switching, headless video-track detach, and 10-second SQLite auto-resume.
-/// </summary>
 public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
 {
     public static readonly float[] SupportedPlaybackSpeeds = [0.5f, 1.0f, 1.25f, 1.5f, 2.0f];
@@ -102,6 +98,7 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
     public float PlaybackSpeed => _playbackSpeed;
     public long SubtitleDelayMs => _subtitleDelayMs;
     public string QualityPreset => _qualityPreset;
+    public bool IsAudioOnlyQuality => string.Equals(_qualityPreset, "audio_only", StringComparison.OrdinalIgnoreCase);
     public VideoHeadlessMode HeadlessMode => _headlessMode;
     public VideoLoopMode LoopMode => _loopMode;
     public bool IsShuffled => _isShuffled;
@@ -143,7 +140,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             }
             catch
             {
-                // Ignore if player is tearing down.
             }
         }
 
@@ -206,6 +202,7 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             referer,
             titleOverride,
             maxHeight: QualityMaxHeight,
+            audioOnly: IsAudioOnlyQuality,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -221,7 +218,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
                 }
                 catch
                 {
-                    // Ignore stop failure on idle player.
                 }
 
                 SnapshotCurrentMediaReadBytesLocked();
@@ -420,7 +416,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             }
             catch
             {
-                // Ignore seek error on unseekable live stream.
             }
         }, cancellationToken).ConfigureAwait(false);
 
@@ -442,11 +437,9 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             }
             catch
             {
-                // Ignore if tearing down.
             }
         }
 
-        // Persist at most 100% across restarts so amplified sessions don't unexpectedly blast next launch.
         var persisted = Math.Min(clamped, 100);
         await _database.SaveSettingAsync(_volumeSettingKey, persisted.ToString(CultureInfo.InvariantCulture), cancellationToken)
             .ConfigureAwait(false);
@@ -842,6 +835,70 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
         return added;
     }
 
+    public async Task<bool> AddExternalSubtitleUrlAsync(string subtitleUrl, CancellationToken cancellationToken = default)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(subtitleUrl) ||
+            !Uri.TryCreate(subtitleUrl.Trim(), UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return false;
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool added;
+        try
+        {
+            if (_disposed || _player is null || _currentMedia is null)
+            {
+                return false;
+            }
+
+            var player = _player;
+            var subUri = uri.AbsoluteUri;
+            added = await Task.Run(() =>
+            {
+                try
+                {
+                    return player.AddSlave(MediaSlaveType.Subtitle, subUri, true);
+                }
+                catch
+                {
+                    return false;
+                }
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (added && !_activeExternalSubUris.Contains(subUri, StringComparer.Ordinal))
+            {
+                _activeExternalSubUris.Add(subUri);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        if (added)
+        {
+            TracksChanged?.Invoke(this, EventArgs.Empty);
+            RaiseStateChanged();
+        }
+
+        return added;
+    }
+
+    public async Task ReloadLiveEdgeAsync(CancellationToken cancellationToken = default)
+    {
+        var url = _currentSourceUrl;
+        var title = _currentTitle;
+        if (_disposed || string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        await PlaySourceAsync(url, referer: null, titleOverride: title, startPositionMs: 0, playlistItemId: _currentPlaylistItemId, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task<bool> SetSubtitleDelayMsAsync(long delayMs, CancellationToken cancellationToken = default)
     {
         if (_disposed)
@@ -859,7 +916,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             {
                 try
                 {
-                    // LibVLC SetSpuDelay expects microseconds.
                     player.SetSpuDelay(clamped * 1000L);
                 }
                 catch
@@ -973,7 +1029,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             }
             catch
             {
-                // Ignore if no active media.
             }
         }, cancellationToken).ConfigureAwait(false);
 
@@ -1095,7 +1150,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             return;
         }
 
-        // Wait up to 600ms for LibVLCSharp.Avalonia.VideoView to finish creating & binding its native HWND.
         for (var i = 0; i < 24 && !_disposed; i++)
         {
             if (player.Hwnd != IntPtr.Zero)
@@ -1212,7 +1266,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             }
             catch
             {
-                // Use cached position/duration.
             }
         }
 
@@ -1231,7 +1284,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
         }
         catch
         {
-            // Ignore progress write error on teardown.
         }
     }
 
@@ -1400,7 +1452,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             }
             catch
             {
-                // Ignore if native media is tearing down.
             }
         }
 
@@ -1469,7 +1520,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             }
             catch
             {
-                // Ignore stop failure on teardown.
             }
 
             _player.Dispose();
@@ -1540,7 +1590,7 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             media.AddOption($":start-time={startSec.ToString("0.###", CultureInfo.InvariantCulture)}");
         }
 
-        if (headlessAudioOnly)
+        if (headlessAudioOnly || IsAudioOnlyQuality)
         {
             media.AddOption(":no-video");
         }
@@ -1551,6 +1601,7 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
     private static string NormalizeQualityPreset(string? preset) =>
         preset?.Trim().ToLowerInvariant() switch
         {
+            "audio_only" or "audio only" or "audio" => "audio_only",
             "1080" or "1080p" => "1080",
             "720" or "720p" => "720",
             "480" or "480p" => "480",
@@ -1564,6 +1615,7 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
 
     private void ScheduleIdleUnload()
     {
+        // trying to dump libvlc native buffers after 10m idle so inactive tabs stop squatting on RAM
         CancelIdleUnload();
         if (_disposed || !IsInitialized)
         {
@@ -1642,7 +1694,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
         IsBuffering = false;
         PositionMs = 0;
 
-        // Always offload database, loop replay & auto-advance off LibVLC's internal event thread.
         _ = Task.Run(async () =>
         {
             if (_loopMode == VideoLoopMode.One && _currentResolvedMedia is not null && !_disposed)
@@ -1654,7 +1705,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
                 }
                 catch
                 {
-                    // Fall through cleanly if replay fails.
                 }
             }
 
@@ -1872,7 +1922,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
             return fullPath;
         }
 
-        // UTF-8 BOM already present -> pass original file directly.
         if (raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF)
         {
             return fullPath;
@@ -1924,7 +1973,6 @@ public sealed class VideoPlayerService : IDisposable, IAsyncDisposable
 
     private static string DecodeLegacySubtitleBytes(byte[] raw)
     {
-        // Heuristic: detect Arabic Windows-1256 vs Western Windows-1252.
         var arabicHighBytes = 0;
         var totalHighBytes = 0;
         foreach (var b in raw)

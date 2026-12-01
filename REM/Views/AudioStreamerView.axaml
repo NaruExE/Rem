@@ -1,13 +1,13 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:REM.ViewModels"
+             xmlns:models="using:REM.Models"
              xmlns:svc="using:REM.Services"
              x:Class="REM.Views.AudioStreamerView"
              x:DataType="vm:AudioStreamerViewModel">
 
   <Grid RowDefinitions="Auto,Auto,*,Auto" Background="{DynamicResource AppBackgroundBrush}">
 
-    <!-- Hideable Top Module Status & Controls Bar -->
     <Border Grid.Row="0"
             IsVisible="{Binding IsHeaderVisible}"
             Background="{DynamicResource SurfaceBrush}"
@@ -67,7 +67,6 @@
       </Grid>
     </Border>
 
-    <!-- Search / URL Input Bar + Top-Right Platform Switcher -->
     <Border Grid.Row="1"
             Background="{DynamicResource SurfaceBrush}"
             BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -92,7 +91,6 @@
                   Content="Play / Search"
                   Margin="0,0,8,0" />
 
-          <!-- YouTube <-> Twitch Platform Switcher Toggle -->
           <Button Grid.Column="2"
                   Classes="rem-soft"
                   Command="{Binding TogglePlatformCommand}"
@@ -135,10 +133,39 @@
           </Button>
         </Grid>
 
+        <!-- only ticks while resolving/loading; keep bound to IsBusy -->
         <ProgressBar IsIndeterminate="{Binding IsBusy}"
                      Height="2"
                      IsVisible="{Binding IsBusy}"
                      Foreground="{DynamicResource PrimaryAccentBrush}" />
+
+        <Border IsVisible="{Binding IsResolvingTrack}"
+                Background="{DynamicResource SurfaceAltBrush}"
+                BorderBrush="{DynamicResource BorderSoftBrush}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource ControlCornerRadius}"
+                Padding="12,8">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <PathIcon Grid.Column="0"
+                      Data="{x:Static svc:IconCatalog.MusicNote}"
+                      Foreground="{DynamicResource PrimaryAccentBrush}"
+                      Width="14" Height="14"
+                      Margin="0,0,10,0"
+                      VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding LoadingStageText}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" />
+            <Button Grid.Column="2"
+                    Classes="rem-soft"
+                    Command="{Binding CancelTrackLoadCommand}"
+                    Content="Cancel"
+                    Padding="10,4"
+                    FontSize="11" />
+          </Grid>
+        </Border>
 
         <TextBlock Text="{Binding ActivityNotice}"
                    Classes="muted"
@@ -147,11 +174,11 @@
       </StackPanel>
     </Border>
 
-    <!-- Scrollable Main Area: YouTube Mode OR Twitch Mode -->
-    <ScrollViewer Grid.Row="2" Padding="20,16" HorizontalScrollBarVisibility="Disabled">
-      <Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+      <Grid Grid.Column="0">
+        <ScrollViewer Padding="20,16" HorizontalScrollBarVisibility="Disabled">
+          <Grid>
 
-        <!-- YOUTUBE MODE (Account FYP + Subscriptions + Saved + History + Topics + Search Results + Thumbnails) -->
         <StackPanel Spacing="14" IsVisible="{Binding IsYouTubeMode}">
           <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
             <ScrollViewer Grid.Column="0"
@@ -212,7 +239,6 @@
             </Button>
           </Grid>
 
-          <!-- Inline + Topic Box -->
           <Border Classes="rem-card"
                   Padding="14"
                   IsVisible="{Binding IsYouTubeTopicAddOpen}">
@@ -239,7 +265,6 @@
             </Grid>
           </Border>
 
-          <!-- YouTube Search Results (when user searches text) -->
           <StackPanel Spacing="12" IsVisible="{Binding HasSearchResults}">
             <Grid ColumnDefinitions="*,Auto,Auto">
               <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -294,6 +319,19 @@
                       Command="{Binding ClearSearchResultsCommand}"
                       Content="Back to Feed" />
             </Grid>
+
+            <Border Classes="rem-card"
+                    Padding="12"
+                    IsVisible="{Binding HasLoadedExternalPlaylist}">
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                  <TextBlock Text="{Binding LoadedExternalPlaylistTitle}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="YouTube Playlist detected — play all in Queue or import to your saved Playlists." Classes="muted" FontSize="11" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="rem-primary" Command="{Binding PlayAllLoadedPlaylistCommand}" Content="Play All in Queue" Margin="0,0,8,0" Padding="12,6" FontSize="12" />
+                <Button Grid.Column="2" Classes="rem-soft" Command="{Binding ImportLoadedExternalPlaylistCommand}" Content="Import to Playlists" Padding="12,6" FontSize="12" />
+              </Grid>
+            </Border>
 
             <ScrollViewer HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Disabled"
@@ -373,6 +411,10 @@
                           Cursor="Hand">
                     <Button.ContextMenu>
                       <ContextMenu>
+                        <MenuItem Header="Play Next" Command="{Binding PlayNextCommand}" />
+                        <MenuItem Header="Add to Queue" Command="{Binding AddToQueueCommand}" />
+                        <MenuItem Header="Add to Playlist..." Command="{Binding AddToPlaylistCommand}" />
+                        <Separator />
                         <MenuItem Header="{Binding SaveMenuHeader}" Command="{Binding ToggleSaveCommand}" />
                         <MenuItem Header="Open Channel" Command="{Binding OpenChannelCommand}" />
                         <MenuItem Header="Download..." Command="{Binding DownloadCommand}" />
@@ -431,6 +473,15 @@
                                          FontSize="10"
                                          FontWeight="SemiBold" />
                             </Border>
+                            <ProgressBar Minimum="0"
+                                         Maximum="100"
+                                         Value="{Binding WatchProgressPercent}"
+                                         IsVisible="{Binding HasWatchProgress}"
+                                         Height="3"
+                                         VerticalAlignment="Bottom"
+                                         IsHitTestVisible="False"
+                                         Background="#66000000"
+                                         Foreground="{DynamicResource PrimaryAccentBrush}" />
                           </Grid>
                         </Border>
 
@@ -463,8 +514,163 @@
                     Margin="0,4,0,8" />
           </StackPanel>
 
-          <!-- YouTube FYP / Subscriptions / Saved / History / Topic Feed (when not showing search results) -->
           <StackPanel Spacing="12" IsVisible="{Binding !HasSearchResults}">
+            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanPlaySavedList}">
+              <Button Classes="rem-primary" Command="{Binding PlayAllSavedCommand}" Padding="14,7">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <PathIcon Data="{x:Static svc:IconCatalog.Play}" Foreground="{DynamicResource TextOnAccentBrush}" Width="12" Height="12" />
+                  <TextBlock Text="Play All Saved" FontSize="12" FontWeight="SemiBold" />
+                </StackPanel>
+              </Button>
+              <Button Classes="rem-soft" Command="{Binding ShuffleSavedCommand}" Padding="14,7">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <PathIcon Data="{x:Static svc:IconCatalog.Shuffle}" Width="12" Height="12" />
+                  <TextBlock Text="Shuffle Saved" FontSize="12" FontWeight="SemiBold" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+
+            <StackPanel Spacing="12" IsVisible="{Binding IsPlaylistsTabSelected}">
+              <StackPanel Spacing="12" IsVisible="{Binding !HasOpenedPlaylist}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Classes="rem-primary" Command="{Binding TogglePlaylistCreateCommand}" Padding="12,7">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <PathIcon Data="{x:Static svc:IconCatalog.Plus}" Foreground="{DynamicResource TextOnAccentBrush}" Width="12" Height="12" />
+                      <TextBlock Text="New Playlist" FontSize="12" FontWeight="SemiBold" />
+                    </StackPanel>
+                  </Button>
+                  <Button Classes="rem-soft" Command="{Binding TogglePlaylistImportCommand}" Padding="12,7" Content="Import YT Playlist URL" FontSize="12" />
+                </StackPanel>
+
+                <Border Classes="rem-card" Padding="12" IsVisible="{Binding IsPlaylistCreateOpen}">
+                  <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBox Grid.Column="0" Classes="rem" Watermark="Playlist name..." Text="{Binding NewPlaylistNameInput}" Margin="0,0,8,0">
+                      <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding CreatePlaylistCommand}" /></TextBox.KeyBindings>
+                    </TextBox>
+                    <Button Grid.Column="1" Classes="rem-primary" Command="{Binding CreatePlaylistCommand}" Content="Create" Margin="0,0,6,0" />
+                    <Button Grid.Column="2" Classes="rem-icon" Command="{Binding TogglePlaylistCreateCommand}"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="12" Height="12" /></Button>
+                  </Grid>
+                </Border>
+
+                <Border Classes="rem-card" Padding="12" IsVisible="{Binding IsPlaylistImportOpen}">
+                  <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBox Grid.Column="0" Classes="rem" Watermark="Paste https://www.youtube.com/playlist?list=... URL..." Text="{Binding ImportPlaylistUrlInput}" Margin="0,0,8,0">
+                      <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ImportYouTubePlaylistCommand}" /></TextBox.KeyBindings>
+                    </TextBox>
+                    <Button Grid.Column="1" Classes="rem-primary" Command="{Binding ImportYouTubePlaylistCommand}" Content="Import" IsEnabled="{Binding !IsBusy}" Margin="0,0,6,0" />
+                    <Button Grid.Column="2" Classes="rem-icon" Command="{Binding TogglePlaylistImportCommand}"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="12" Height="12" /></Button>
+                  </Grid>
+                </Border>
+
+                <Border Classes="rem-card" Padding="12" IsVisible="{Binding IsPlaylistRenameOpen}">
+                  <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBox Grid.Column="0" Classes="rem" Watermark="New playlist name..." Text="{Binding RenamePlaylistInput}" Margin="0,0,8,0">
+                      <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmRenamePlaylistCommand}" /></TextBox.KeyBindings>
+                    </TextBox>
+                    <Button Grid.Column="1" Classes="rem-primary" Command="{Binding ConfirmRenamePlaylistCommand}" Content="Save Name" Margin="0,0,6,0" />
+                    <Button Grid.Column="2" Classes="rem-icon" Command="{Binding CancelRenamePlaylistCommand}"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="12" Height="12" /></Button>
+                  </Grid>
+                </Border>
+
+                <ItemsControl ItemsSource="{Binding Playlists}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="models:MediaPlaylistCardViewModel">
+                      <Button Command="{Binding OpenCommand}" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,12,12" Cursor="Hand">
+                        <Button.ContextMenu>
+                          <ContextMenu>
+                            <MenuItem Header="Open" Command="{Binding OpenCommand}" />
+                            <MenuItem Header="Play All" Command="{Binding PlayAllCommand}" />
+                            <MenuItem Header="Shuffle Play" Command="{Binding ShufflePlayCommand}" />
+                            <Separator />
+                            <MenuItem Header="Rename..." Command="{Binding RenameCommand}" />
+                            <MenuItem Header="Delete" Command="{Binding DeleteCommand}" />
+                          </ContextMenu>
+                        </Button.ContextMenu>
+                        <Border Classes="rem-card" Width="232" Padding="12">
+                          <StackPanel Spacing="8">
+                            <Border CornerRadius="{DynamicResource TabCornerRadius}" Background="{DynamicResource SurfaceAltBrush}" ClipToBounds="True" Height="112">
+                              <Grid>
+                                <Image Source="{Binding CoverBitmap}" Stretch="UniformToFill" IsVisible="{Binding HasCover}" />
+                                <PathIcon Data="{x:Static svc:IconCatalog.QueueList}" Foreground="{DynamicResource TextMutedBrush}" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasCover}" />
+                              </Grid>
+                            </Border>
+                            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <Grid ColumnDefinitions="*,Auto,Auto">
+                              <TextBlock Grid.Column="0" Text="{Binding Summary}" Classes="muted" FontSize="11" VerticalAlignment="Center" />
+                              <Button Grid.Column="1" Classes="rem-icon" Command="{Binding PlayAllCommand}" ToolTip.Tip="Play All" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.Play}" Width="12" Height="12" /></Button>
+                              <Button Grid.Column="2" Classes="rem-icon" Command="{Binding ShufflePlayCommand}" ToolTip.Tip="Shuffle" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.Shuffle}" Width="12" Height="12" /></Button>
+                            </Grid>
+                          </StackPanel>
+                        </Border>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+
+              <StackPanel Spacing="10" IsVisible="{Binding HasOpenedPlaylist}">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                  <Button Grid.Column="0" Classes="rem-soft" Command="{Binding CloseOpenedPlaylistCommand}" Margin="0,0,10,0" Padding="10,6">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <PathIcon Data="{x:Static svc:IconCatalog.ChevronLeft}" Width="12" Height="12" />
+                      <TextBlock Text="Playlists" FontSize="12" />
+                    </StackPanel>
+                  </Button>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock Text="{Binding OpenedPlaylistTitle}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding OpenedPlaylistSummary}" Classes="muted" FontSize="11" />
+                  </StackPanel>
+                  <Button Grid.Column="2" Classes="rem-primary" Command="{Binding PlayOpenedPlaylistCommand}" Content="Play All" Padding="12,6" FontSize="12" Margin="0,0,6,0" />
+                  <Button Grid.Column="3" Classes="rem-soft" Command="{Binding ShuffleOpenedPlaylistCommand}" Content="Shuffle" Padding="12,6" FontSize="12" Margin="0,0,6,0" />
+                  <Button Grid.Column="4" Classes="rem-soft" Command="{Binding AddOpenedPlaylistToQueueCommand}" Content="+ Queue" Padding="12,6" FontSize="12" />
+                </Grid>
+
+                <TextBox Classes="rem" Watermark="Filter tracks inside playlist..." Text="{Binding PlaylistFilterQuery}" />
+
+                <ItemsControl ItemsSource="{Binding OpenedPlaylistItems}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="models:MediaPlaylistItemRowViewModel">
+                      <Border Classes="rem-card" Padding="10,8" Margin="0,0,0,6">
+                        <Grid ColumnDefinitions="32,*,Auto,Auto,Auto,Auto,Auto">
+                          <TextBlock Grid.Column="0" Text="{Binding IndexDisplay}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                          <Button Grid.Column="1" Command="{Binding PlayFromHereCommand}" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Left" Cursor="Hand">
+                            <StackPanel>
+                              <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding Channel}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                          </Button>
+                          <TextBlock Grid.Column="2" Text="{Binding DurationDisplay}" Classes="muted" FontSize="11" VerticalAlignment="Center" Margin="8,0" />
+                          <Button Grid.Column="3" Classes="rem-icon" Command="{Binding AddToQueueCommand}" ToolTip.Tip="Add to Queue" Padding="5"><PathIcon Data="{x:Static svc:IconCatalog.QueueList}" Width="12" Height="12" /></Button>
+                          <Button Grid.Column="4" Classes="rem-icon" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" ToolTip.Tip="Move Up" Padding="5"><PathIcon Data="{x:Static svc:IconCatalog.ChevronUp}" Width="12" Height="12" /></Button>
+                          <Button Grid.Column="5" Classes="rem-icon" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" ToolTip.Tip="Move Down" Padding="5"><PathIcon Data="{x:Static svc:IconCatalog.ChevronDown}" Width="12" Height="12" /></Button>
+                          <Button Grid.Column="6" Classes="rem-icon" Command="{Binding RemoveCommand}" ToolTip.Tip="Remove from playlist" Padding="5"><PathIcon Data="{x:Static svc:IconCatalog.Trash}" Width="12" Height="12" /></Button>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+
+            <ItemsControl ItemsSource="{Binding SkeletonCards}" IsVisible="{Binding IsFeedLoading}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="models:SkeletonCardPlaceholder">
+                  <Border Classes="rem-card" Width="248" Padding="12" Margin="0,0,12,12" Opacity="0.65">
+                    <StackPanel Spacing="9">
+                      <Border CornerRadius="{DynamicResource TabCornerRadius}" Background="{DynamicResource SurfaceAltBrush}" Height="124" />
+                      <Border CornerRadius="4" Background="{DynamicResource SurfaceAltBrush}" Height="14" Width="200" HorizontalAlignment="Left" />
+                      <Border CornerRadius="4" Background="{DynamicResource SurfaceAltBrush}" Height="11" Width="130" HorizontalAlignment="Left" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <Border Classes="rem-card"
                     Padding="18"
                     IsVisible="{Binding ShowYouTubeBrowserPrompt}">
@@ -518,6 +724,10 @@
                           Cursor="Hand">
                     <Button.ContextMenu>
                       <ContextMenu>
+                        <MenuItem Header="Play Next" Command="{Binding PlayNextCommand}" />
+                        <MenuItem Header="Add to Queue" Command="{Binding AddToQueueCommand}" />
+                        <MenuItem Header="Add to Playlist..." Command="{Binding AddToPlaylistCommand}" />
+                        <Separator />
                         <MenuItem Header="{Binding SaveMenuHeader}" Command="{Binding ToggleSaveCommand}" />
                         <MenuItem Header="Open Channel" Command="{Binding OpenChannelCommand}" />
                         <MenuItem Header="Remove from History" Command="{Binding RemoveFromHistoryCommand}" IsVisible="{Binding ShowRemoveFromHistory}" />
@@ -577,6 +787,15 @@
                                          FontSize="10"
                                          FontWeight="SemiBold" />
                             </Border>
+                            <ProgressBar Minimum="0"
+                                         Maximum="100"
+                                         Value="{Binding WatchProgressPercent}"
+                                         IsVisible="{Binding HasWatchProgress}"
+                                         Height="3"
+                                         VerticalAlignment="Bottom"
+                                         IsHitTestVisible="False"
+                                         Background="#66000000"
+                                         Foreground="{DynamicResource PrimaryAccentBrush}" />
                           </Grid>
                         </Border>
 
@@ -610,7 +829,6 @@
           </StackPanel>
         </StackPanel>
 
-        <!-- TWITCH MODE (Category Tabs + Following + Live Stream Cards) -->
         <StackPanel Spacing="12" IsVisible="{Binding IsTwitchMode}">
           <Grid ColumnDefinitions="*,Auto,Auto,Auto">
             <ScrollViewer Grid.Column="0"
@@ -663,7 +881,6 @@
             </Button>
           </Grid>
 
-          <!-- Inline Category Search Box (+ Category) -->
           <Border Classes="rem-card"
                   Padding="14"
                   IsVisible="{Binding IsCategorySearchOpen}">
@@ -715,7 +932,6 @@
             </StackPanel>
           </Border>
 
-          <!-- Setup / Auth / Empty Notices -->
           <Border Classes="rem-card"
                   Padding="18"
                   IsVisible="{Binding ShowTwitchSetupPrompt}">
@@ -763,7 +979,6 @@
                        TextWrapping="Wrap" />
           </Border>
 
-          <!-- Live Stream Cards -->
           <ItemsControl ItemsSource="{Binding LiveStreams}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -778,6 +993,12 @@
                         Padding="0"
                         Margin="0,0,12,12"
                         Cursor="Hand">
+                  <Button.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Play Next" Command="{Binding PlayNextCommand}" />
+                      <MenuItem Header="Add to Queue" Command="{Binding AddToQueueCommand}" />
+                    </ContextMenu>
+                  </Button.ContextMenu>
                   <Border Classes="rem-card" Width="264" Padding="14">
                     <StackPanel Spacing="8">
                       <Border CornerRadius="{DynamicResource TabCornerRadius}"
@@ -842,9 +1063,133 @@
                   Margin="0,4,0,8" />
         </StackPanel>
       </Grid>
-    </ScrollViewer>
+        </ScrollViewer>
 
-    <!-- Docked Now Playing Bar -->
+        <Border IsVisible="{Binding IsAddToPlaylistPickerOpen}"
+                Background="#A6000000"
+                Padding="24">
+          <Border Classes="rem-modal" Width="400" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="18">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                  <TextBlock Text="Add to Playlist" FontSize="15" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding AddToPlaylistItemTitle}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="rem-icon" Command="{Binding CancelAddToPlaylistCommand}"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="13" Height="13" /></Button>
+              </Grid>
+
+              <ScrollViewer MaxHeight="200">
+                <ItemsControl ItemsSource="{Binding AddToPlaylistChoices}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="models:MediaPlaylistPickerRowViewModel">
+                      <Button Classes="rem-soft"
+                              Command="{Binding PickCommand}"
+                              HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Left"
+                              Margin="0,0,0,6"
+                              Padding="10,8">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" />
+                          <TextBlock Grid.Column="1" Text="{Binding Summary}" Classes="muted" FontSize="11" />
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBox Grid.Column="0" Classes="rem" Watermark="Or create new playlist..." Text="{Binding QuickNewPlaylistName}" Margin="0,0,8,0">
+                  <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding CreateAndAddToPlaylistCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+                <Button Grid.Column="1" Classes="rem-primary" Command="{Binding CreateAndAddToPlaylistCommand}" Content="Create &amp; Add" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </Border>
+      </Grid>
+
+      <Border Grid.Column="1"
+              Width="344"
+              IsVisible="{Binding IsSideDrawerOpen}"
+              Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource BorderSoftBrush}"
+              BorderThickness="1,0,0,0">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" Padding="12,10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                <Button Classes="sidebar-tab" Classes.active="{Binding IsQueueTabActive}" Command="{Binding ToggleSideDrawerTabCommand}" CommandParameter="Queue" Padding="10,6">
+                  <TextBlock Text="{Binding QueueBadgeLabel}" FontSize="12" FontWeight="SemiBold" />
+                </Button>
+                <Button Classes="sidebar-tab" Classes.active="{Binding IsLyricsTabActive}" Command="{Binding ToggleSideDrawerTabCommand}" CommandParameter="Lyrics" Padding="10,6">
+                  <TextBlock Text="Lyrics" FontSize="12" FontWeight="SemiBold" />
+                </Button>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="rem-icon" Command="{Binding ToggleSideDrawerTabCommand}" CommandParameter="{Binding ActiveSideDrawerTab}" Padding="5">
+                <PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="12" Height="12" />
+              </Button>
+            </Grid>
+          </Border>
+
+          <ScrollViewer Grid.Row="1" IsVisible="{Binding IsQueueDrawerOpen}" Padding="10">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Queue is empty. Play Next or Add to Queue from any card."
+                         Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="6,12"
+                         IsVisible="{Binding !HasQueueItems}" />
+              <ItemsControl ItemsSource="{Binding QueueItems}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="models:QueuedMediaRowViewModel">
+                    <Border Classes="rem-card" Padding="8,7" Margin="0,0,0,5">
+                      <Grid ColumnDefinitions="24,*,Auto,Auto,Auto,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding IndexDisplay}" Classes="muted" FontSize="11" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Command="{Binding PlayCommand}" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Left" Cursor="Hand">
+                          <StackPanel>
+                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Channel}" Classes="muted" FontSize="10.5" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                        </Button>
+                        <TextBlock Grid.Column="2" Text="{Binding DurationDisplay}" Classes="muted" FontSize="10.5" VerticalAlignment="Center" Margin="6,0" />
+                        <Button Grid.Column="3" Classes="rem-icon" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.ChevronUp}" Width="11" Height="11" /></Button>
+                        <Button Grid.Column="4" Classes="rem-icon" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.ChevronDown}" Width="11" Height="11" /></Button>
+                        <Button Grid.Column="5" Classes="rem-icon" Command="{Binding RemoveCommand}" Padding="4"><PathIcon Data="{x:Static svc:IconCatalog.Close}" Width="11" Height="11" /></Button>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+
+          <ScrollViewer Grid.Row="1" IsVisible="{Binding IsLyricsDrawerOpen}" Padding="14">
+            <StackPanel Spacing="10">
+              <TextBlock Text="{Binding LyricsStatusText}" Classes="muted" FontSize="11.5" TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding LyricsLines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="models:MediaLyricsLineRowViewModel">
+                    <Button Command="{Binding SeekToLineCommand}" Background="Transparent" BorderThickness="0" Padding="4,5" HorizontalContentAlignment="Left" Cursor="Hand">
+                      <Grid>
+                        <TextBlock Text="{Binding Text}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource PrimaryAccentBrush}" TextWrapping="Wrap" IsVisible="{Binding IsActive}" />
+                        <TextBlock Text="{Binding Text}" Classes="muted" FontSize="13" TextWrapping="Wrap" IsVisible="{Binding !IsActive}" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding PlainLyricsText}" FontSize="13" TextWrapping="Wrap" IsVisible="{Binding HasPlainLyrics}" />
+            </StackPanel>
+          </ScrollViewer>
+
+          <Border Grid.Row="2" IsVisible="{Binding IsQueueDrawerOpen}" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Padding="10">
+            <Grid ColumnDefinitions="*,*">
+              <Button Grid.Column="0" Classes="rem-soft" Command="{Binding ClearUpNextCommand}" Content="Clear Up Next" HorizontalAlignment="Stretch" Margin="0,0,4,0" FontSize="11" />
+              <Button Grid.Column="1" Classes="rem-primary" Command="{Binding SaveQueueAsPlaylistCommand}" Content="Save as Playlist" HorizontalAlignment="Stretch" Margin="4,0,0,0" FontSize="11" />
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+
     <Border Grid.Row="3"
             Background="{DynamicResource SurfaceBrush}"
             BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -852,146 +1197,155 @@
             Padding="20,12">
       <Border.ContextMenu>
         <ContextMenu>
-          <MenuItem Header="Save / Like"
-                    Command="{Binding ToggleSaveCurrentYouTubeCommand}"
-                    IsVisible="{Binding CanSaveCurrentYouTube}" />
-          <MenuItem Header="Download..."
-                    Command="{Binding DownloadCurrentYouTubeCommand}"
-                    IsVisible="{Binding CanSaveCurrentYouTube}" />
-          <MenuItem Header="Copy Link"
-                    Command="{Binding CopyCurrentMediaLinkCommand}"
-                    IsVisible="{Binding HasCurrentMediaLink}" />
+          <MenuItem Header="Add to Playlist..." Command="{Binding OpenAddCurrentToPlaylistPickerCommand}" IsVisible="{Binding CanSaveCurrentYouTube}" />
+          <MenuItem Header="Save / Like" Command="{Binding ToggleSaveCurrentYouTubeCommand}" IsVisible="{Binding CanSaveCurrentYouTube}" />
+          <MenuItem Header="Download..." Command="{Binding DownloadCurrentYouTubeCommand}" IsVisible="{Binding CanSaveCurrentYouTube}" />
+          <MenuItem Header="Copy Link" Command="{Binding CopyCurrentMediaLinkCommand}" IsVisible="{Binding HasCurrentMediaLink}" />
         </ContextMenu>
       </Border.ContextMenu>
       <StackPanel Spacing="8">
-        <!-- Seek Bar (YouTube / VODs only; hidden for live streams) -->
         <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding CanSeek}">
-          <TextBlock Grid.Column="0"
-                     Text="{Binding PositionDisplay}"
-                     Classes="muted"
-                     FontSize="11"
-                     VerticalAlignment="Center"
-                     Margin="0,0,10,0" />
-          <Slider Grid.Column="1"
-                  Minimum="0"
-                  Maximum="{Binding SeekMaxSeconds}"
-                  Value="{Binding SeekPositionSeconds}"
-                  VerticalAlignment="Center" />
-          <TextBlock Grid.Column="2"
-                     Text="{Binding DurationDisplay}"
-                     Classes="muted"
-                     FontSize="11"
-                     VerticalAlignment="Center"
-                     Margin="10,0,0,0" />
+          <TextBlock Grid.Column="0" Text="{Binding PositionDisplay}" Classes="muted" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,0" />
+          <Slider Grid.Column="1" Minimum="0" Maximum="{Binding SeekMaxSeconds}" Value="{Binding SeekPositionSeconds}" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="2" Text="{Binding DurationDisplay}" Classes="muted" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0" />
         </Grid>
 
         <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center" Margin="0,0,14,0">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock Text="{Binding CurrentTrackTitle}"
-                         FontSize="14"
-                         FontWeight="SemiBold"
-                         TextTrimming="CharacterEllipsis"
-                         MaxWidth="360" />
-              <Border CornerRadius="{DynamicResource TabCornerRadius}"
-                      Background="{DynamicResource SurfaceAltBrush}"
-                      Padding="6,2"
-                      IsVisible="{Binding HasCurrentTrack}">
-                <TextBlock Text="{Binding CurrentSourceLabel}"
-                           Classes="muted"
-                           FontSize="10"
-                           FontWeight="SemiBold" />
+          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <TextBlock Text="{Binding CurrentTrackTitle}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="320" />
+              <Border CornerRadius="{DynamicResource TabCornerRadius}" Background="{DynamicResource SurfaceAltBrush}" Padding="6,2" IsVisible="{Binding HasCurrentTrack}">
+                <TextBlock Text="{Binding CurrentSourceLabel}" Classes="muted" FontSize="10" FontWeight="SemiBold" />
               </Border>
-              <Button Classes="rem-icon"
-                      Command="{Binding ToggleSaveCurrentYouTubeCommand}"
-                      IsVisible="{Binding CanSaveCurrentYouTube}"
-                      ToolTip.Tip="{Binding CurrentYouTubeSaveTooltip}"
-                      Padding="4"
-                      VerticalAlignment="Center">
+              <Border CornerRadius="{DynamicResource TabCornerRadius}" Background="{DynamicResource SurfaceAltBrush}" Padding="6,2" IsVisible="{Binding HasBufferingText}">
+                <TextBlock Text="{Binding BufferingText}" Foreground="{DynamicResource PrimaryAccentBrush}" FontSize="10" FontWeight="SemiBold" />
+              </Border>
+              <Button Classes="rem-icon" Command="{Binding ToggleSaveCurrentYouTubeCommand}" IsVisible="{Binding CanSaveCurrentYouTube}" ToolTip.Tip="{Binding CurrentYouTubeSaveTooltip}" Padding="4">
                 <Grid>
-                  <PathIcon Data="{x:Static svc:IconCatalog.Heart}"
-                            Foreground="#FF4E4E"
-                            Width="14" Height="14"
-                            IsVisible="{Binding IsCurrentYouTubeSaved}" />
-                  <PathIcon Data="{x:Static svc:IconCatalog.HeartOutline}"
-                            Width="14" Height="14"
-                            IsVisible="{Binding !IsCurrentYouTubeSaved}" />
+                  <PathIcon Data="{x:Static svc:IconCatalog.Heart}" Foreground="#FF4E4E" Width="14" Height="14" IsVisible="{Binding IsCurrentYouTubeSaved}" />
+                  <PathIcon Data="{x:Static svc:IconCatalog.HeartOutline}" Width="14" Height="14" IsVisible="{Binding !IsCurrentYouTubeSaved}" />
                 </Grid>
               </Button>
+              <Button Classes="rem-soft" Command="{Binding StartOverCurrentCommand}" Content="{Binding ResumeBannerText, StringFormat='{}{0} · Restart'}" IsVisible="{Binding HasResumeBanner}" Padding="6,2" FontSize="10" />
+              <Button Classes="rem-soft" Command="{Binding CancelSleepTimerCommand}" Content="{Binding SleepTimerBadge}" IsVisible="{Binding HasSleepTimer}" Padding="6,2" FontSize="10" ToolTip.Tip="Click to cancel sleep timer" />
             </StackPanel>
-            <TextBlock Text="{Binding CurrentTrackChannel}"
-                       Classes="muted"
-                       FontSize="12"
-                       TextTrimming="CharacterEllipsis" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="{Binding CurrentTrackChannel}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+              <TextBlock Text="{Binding CurrentChapterTitle, StringFormat='· {0}'}" Foreground="{DynamicResource PrimaryAccentBrush}" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="220" IsVisible="{Binding HasCurrentChapters}" />
+            </StackPanel>
           </StackPanel>
 
-          <!-- Play / Pause -->
-          <Button Grid.Column="1"
-                  Classes="rem-primary"
-                  Command="{Binding TogglePlayPauseCommand}"
-                  IsEnabled="{Binding HasCurrentTrack}"
-                  Width="40"
-                  Height="36"
-                  Padding="0"
-                  Margin="0,0,12,0"
-                  ToolTip.Tip="Play / Pause">
-            <Grid>
-              <PathIcon Data="{x:Static svc:IconCatalog.Pause}"
-                        Foreground="{DynamicResource TextOnAccentBrush}"
-                        Width="15" Height="15"
-                        IsVisible="{Binding IsPlaying}" />
-              <PathIcon Data="{x:Static svc:IconCatalog.Play}"
-                        Foreground="{DynamicResource TextOnAccentBrush}"
-                        Width="15" Height="15"
-                        IsVisible="{Binding !IsPlaying}" />
-            </Grid>
-          </Button>
-
-          <!-- Volume Slider -->
-          <StackPanel Grid.Column="2"
-                      Orientation="Horizontal"
-                      Spacing="6"
-                      VerticalAlignment="Center"
-                      Margin="0,0,12,0">
-            <TextBlock Text="Vol" Classes="muted" FontSize="11" VerticalAlignment="Center" />
-            <Slider Minimum="0"
-                    Maximum="200"
-                    Value="{Binding Volume}"
-                    Width="104"
-                    VerticalAlignment="Center" />
-            <Grid VerticalAlignment="Center" MinWidth="36">
-              <TextBlock Text="{Binding VolumeDisplay}"
-                         Classes="muted"
-                         FontSize="11"
-                         FontWeight="SemiBold"
-                         HorizontalAlignment="Right"
-                         IsVisible="{Binding !IsVolumeBoosted}" />
-              <TextBlock Text="{Binding VolumeDisplay}"
-                         Foreground="#F59E0B"
-                         FontSize="11"
-                         FontWeight="Bold"
-                         HorizontalAlignment="Right"
-                         IsVisible="{Binding IsVolumeBoosted}" />
-            </Grid>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,12,0">
+            <Button Classes="sidebar-tab" Classes.active="{Binding IsQueueShuffled}" Command="{Binding ToggleShuffleCommand}" Padding="7" ToolTip.Tip="Shuffle Queue">
+              <PathIcon Data="{x:Static svc:IconCatalog.Shuffle}" Width="13" Height="13" />
+            </Button>
+            <Button Classes="rem-icon" Command="{Binding PlayPreviousCommand}" IsEnabled="{Binding HasCurrentTrack}" ToolTip.Tip="Previous / Restart">
+              <PathIcon Data="{x:Static svc:IconCatalog.SkipPrev}" Width="14" Height="14" />
+            </Button>
+            <Button Classes="rem-primary" Command="{Binding TogglePlayPauseCommand}" IsEnabled="{Binding HasCurrentTrack}" Width="38" Height="36" Padding="0" ToolTip.Tip="Play / Pause">
+              <Grid>
+                <PathIcon Data="{x:Static svc:IconCatalog.Pause}" Foreground="{DynamicResource TextOnAccentBrush}" Width="14" Height="14" IsVisible="{Binding IsPlaying}" />
+                <PathIcon Data="{x:Static svc:IconCatalog.Play}" Foreground="{DynamicResource TextOnAccentBrush}" Width="14" Height="14" IsVisible="{Binding !IsPlaying}" />
+              </Grid>
+            </Button>
+            <Button Classes="rem-icon" Command="{Binding PlayNextCommand}" IsEnabled="{Binding HasNextTrack}" ToolTip.Tip="Next in Queue">
+              <PathIcon Data="{x:Static svc:IconCatalog.SkipNext}" Width="14" Height="14" />
+            </Button>
+            <Button Classes="sidebar-tab" Classes.active="{Binding IsRepeatActive}" Command="{Binding CycleRepeatModeCommand}" Padding="7" ToolTip.Tip="{Binding RepeatLabel}">
+              <PathIcon Data="{x:Static svc:IconCatalog.Repeat}" Width="13" Height="13" />
+            </Button>
           </StackPanel>
 
-          <!-- Run Headless & Kill -->
-          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Classes="rem-soft"
-                    Command="{Binding MinimizeToHeadlessCommand}"
-                    ToolTip.Tip="Run Headless (keeps audio playing without UI)">
-              <StackPanel Orientation="Horizontal" Spacing="5">
-                <PathIcon Data="{x:Static svc:IconCatalog.Headless}" Width="14" Height="14" />
-                <TextBlock Text="Headless" VerticalAlignment="Center" />
-              </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,10,0">
+            <ComboBox Classes="rem" ItemsSource="{Binding SpeedOptions}" SelectedItem="{Binding SelectedSpeedOption}" IsVisible="{Binding CanSeek}" MinWidth="60" Padding="6,4" FontSize="11" ToolTip.Tip="Playback Speed">
+              <ComboBox.ItemTemplate><DataTemplate x:DataType="models:AudioSpeedOption"><TextBlock Text="{Binding Label}" FontSize="11" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <Button Classes="sidebar-tab" Classes.active="{Binding IsEqEnabled}" Padding="8,5" FontSize="11" Content="{Binding EqButtonLabel}" ToolTip.Tip="LibVLC 10-Band Equalizer">
+              <Button.Flyout>
+                <Flyout>
+                  <StackPanel Spacing="8" Width="210" Margin="4">
+                    <CheckBox IsChecked="{Binding IsEqEnabled, Mode=TwoWay}" Content="Enable 10-Band EQ" FontSize="12" FontWeight="SemiBold" />
+                    <ComboBox Classes="rem" ItemsSource="{Binding EqPresets}" SelectedItem="{Binding SelectedEqPreset}" HorizontalAlignment="Stretch" />
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
             </Button>
 
-            <Button Classes="rem-danger"
-                    Command="{Binding KillCommand}"
-                    ToolTip.Tip="Kill &amp; dispose LibVLC">
-              <PathIcon Data="{x:Static svc:IconCatalog.Kill}"
-                        Foreground="{DynamicResource DangerFgBrush}"
-                        Width="14" Height="14" />
+            <Button Classes="rem-soft" IsVisible="{Binding HasCurrentChapters}" Content="Chapters" Padding="8,5" FontSize="11">
+              <Button.Flyout>
+                <Flyout>
+                  <ScrollViewer MaxHeight="260" Width="260">
+                    <ItemsControl ItemsSource="{Binding CurrentChapters}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:MediaChapterRowViewModel">
+                          <Button Classes="rem-soft" Command="{Binding JumpCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,4" Padding="8,5">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <TextBlock Text="{Binding StartDisplay}" Foreground="{DynamicResource PrimaryAccentBrush}" FontSize="11" FontWeight="SemiBold" />
+                              <TextBlock Text="{Binding Title}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+
+            <Button Classes="sidebar-tab" Classes.active="{Binding HasSleepTimer}" Padding="7,5" ToolTip.Tip="Sleep Timer">
+              <Button.Flyout>
+                <Flyout>
+                  <StackPanel Spacing="6" Width="210" Margin="4">
+                    <TextBlock Text="Sleep Timer (5s fade out)" FontSize="12" FontWeight="SemiBold" />
+                    <CheckBox IsChecked="{Binding SleepTimerKillEngine, Mode=TwoWay}" Content="Kill LibVLC when timer ends" FontSize="11" />
+                    <ItemsControl ItemsSource="{Binding SleepTimerRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="models:SleepTimerRowViewModel">
+                          <Button Classes="rem-soft"
+                                  Command="{Binding SelectCommand}"
+                                  Content="{Binding Label}"
+                                  HorizontalAlignment="Stretch"
+                                  Margin="0,0,0,4"
+                                  Padding="8,5"
+                                  FontSize="11" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+              <PathIcon Data="{x:Static svc:IconCatalog.Clock}" Width="13" Height="13" />
+            </Button>
+
+            <Slider Minimum="0" Maximum="200" Value="{Binding Volume}" Width="84" VerticalAlignment="Center" />
+            <Grid VerticalAlignment="Center" MinWidth="34">
+              <TextBlock Text="{Binding VolumeDisplay}" Classes="muted" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" IsVisible="{Binding !IsVolumeBoosted}" />
+              <TextBlock Text="{Binding VolumeDisplay}" Foreground="#F59E0B" FontSize="11" FontWeight="Bold" HorizontalAlignment="Right" IsVisible="{Binding IsVolumeBoosted}" />
+            </Grid>
+          </StackPanel>
+
+          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <Button Classes="sidebar-tab" Classes.active="{Binding IsQueueDrawerOpen}" Command="{Binding ToggleSideDrawerTabCommand}" CommandParameter="Queue" Padding="8,5" ToolTip.Tip="Toggle Queue Drawer">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <PathIcon Data="{x:Static svc:IconCatalog.QueueList}" Width="13" Height="13" />
+                <TextBlock Text="{Binding QueueBadgeLabel}" FontSize="11" FontWeight="SemiBold" />
+              </StackPanel>
+            </Button>
+            <Button Classes="sidebar-tab" Classes.active="{Binding IsLyricsDrawerOpen}" Command="{Binding ToggleSideDrawerTabCommand}" CommandParameter="Lyrics" Padding="8,5" ToolTip.Tip="Toggle Synced Lyrics (LRCLIB)">
+              <PathIcon Data="{x:Static svc:IconCatalog.Lyrics}" Width="13" Height="13" />
+            </Button>
+            <Button Classes="rem-soft" Command="{Binding SwitchToVideoCommand}" IsEnabled="{Binding HasCurrentTrack}" Padding="8,5" ToolTip.Tip="Switch to Stream Watcher (Video) at current timestamp">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <PathIcon Data="{x:Static svc:IconCatalog.StreamWatch}" Width="13" Height="13" />
+                <TextBlock Text="Video" FontSize="11" />
+              </StackPanel>
+            </Button>
+            <Button Classes="rem-soft" Command="{Binding MinimizeToHeadlessCommand}" Padding="8,5" ToolTip.Tip="Run Headless (keeps audio playing without UI)">
+              <PathIcon Data="{x:Static svc:IconCatalog.Headless}" Width="13" Height="13" />
+            </Button>
+            <Button Classes="rem-danger" Command="{Binding KillCommand}" Padding="8,5" ToolTip.Tip="Kill &amp; dispose LibVLC">
+              <PathIcon Data="{x:Static svc:IconCatalog.Kill}" Foreground="{DynamicResource DangerFgBrush}" Width="13" Height="13" />
             </Button>
           </StackPanel>
         </Grid>

@@ -1098,7 +1098,6 @@ public sealed partial class SpotifyViewModel
     public bool ShowSearchAlbumsSection => (IsSearchFilterAll || IsSearchFilterAlbums) && SearchAlbums.Count > 0;
     public bool ShowSearchPlaylistsSection => (IsSearchFilterAll || IsSearchFilterPlaylists) && SearchPlaylists.Count > 0;
 
-    // Artist Profile Properties
     [ObservableProperty]
     private string _activeArtistName = string.Empty;
 
@@ -1123,7 +1122,6 @@ public sealed partial class SpotifyViewModel
 
     public bool HasActiveArtistBitmap => ActiveArtistBitmap is not null;
 
-    // Album Detail Properties
     [ObservableProperty]
     private string _activeAlbumTitle = string.Empty;
 
@@ -1142,7 +1140,6 @@ public sealed partial class SpotifyViewModel
 
     public bool HasActiveAlbumBitmap => ActiveAlbumBitmap is not null;
 
-    // Top Artists Range State
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTopRangeShort))]
     [NotifyPropertyChangedFor(nameof(IsTopRangeMedium))]
@@ -1153,7 +1150,6 @@ public sealed partial class SpotifyViewModel
     public bool IsTopRangeMedium => TopArtistsRange == "medium_term";
     public bool IsTopRangeLong => TopArtistsRange == "long_term";
 
-    // REM Mix Page Properties
     [ObservableProperty]
     private string _activeMixTitle = string.Empty;
 
@@ -1197,7 +1193,6 @@ public sealed partial class SpotifyViewModel
         };
     }
 
-    // Inline Playlist Create / Edit Modal
     [ObservableProperty]
     private bool _isPlaylistModalOpen;
 

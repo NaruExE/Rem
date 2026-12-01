@@ -9,17 +9,17 @@ using REM.Models;
 
 namespace REM.Services;
 
-/// <summary>
-/// Manages Spotify's official headless playback engine (soloist.exe) via its local WebSocket API.
-/// </summary>
 public sealed class SpotifySoloistService : IDisposable
 {
     public const int DefaultCacheSizeMb = 1024;
-    private const string WsAddress = "127.0.0.1:9090";
+    private const string EphemeralWsBind = "127.0.0.1:0";
     private const string LatestSoloistWindowsZipUrl =
         "https://soloist-builds.spotifycdn.com/soloist_release_windows_x86_64.zip";
-    private static readonly Uri WsUri = new($"ws://{WsAddress}");
+    private const string ExpectedSoloistSigner = "Spotify AB";
     private static readonly SemaphoreSlim SoloistDownloadGate = new(1, 1);
+
+    private int _activeWsPort;
+    private Uri ActiveWsUri => new($"ws://127.0.0.1:{(_activeWsPort > 0 ? _activeWsPort : 9090)}/");
 
     public static string ManagedToolsDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -129,7 +129,6 @@ public sealed class SpotifySoloistService : IDisposable
                 }
                 catch
                 {
-                    // Skip transient or locked cache files.
                 }
             }
 
@@ -231,7 +230,6 @@ public sealed class SpotifySoloistService : IDisposable
                 }
                 catch
                 {
-                    // Ignore malformed PATH entries.
                 }
             }
         }
@@ -249,7 +247,6 @@ public sealed class SpotifySoloistService : IDisposable
         var existing = forceRedownload ? null : ResolveExecutablePath();
         if (!string.IsNullOrWhiteSpace(existing))
         {
-            // Refresh managed builds older than 85 days (Spotify expires builds after 90 days).
             var managedPath = Path.Combine(ManagedToolsDirectory, "soloist.exe");
             if (!string.Equals(existing, managedPath, StringComparison.OrdinalIgnoreCase) ||
                 (DateTime.UtcNow - File.GetLastWriteTimeUtc(existing)).TotalDays < 85)
@@ -324,11 +321,14 @@ public sealed class SpotifySoloistService : IDisposable
 
                         var stagePath = targetPath + ".tmp";
                         entry.ExtractToFile(stagePath, overwrite: true);
-                        var (valid, sha, err) = ToolIntegrityHelper.ValidateExecutableAndHash(stagePath, minBytes: 500_000);
+                        var (valid, sha, err) = ToolIntegrityHelper.ValidateExecutableAndHash(
+                            stagePath,
+                            minBytes: 500_000,
+                            expectedSignerContains: ExpectedSoloistSigner);
                         if (!valid)
                         {
                             try { File.Delete(stagePath); } catch { }
-                            throw new InvalidOperationException($"Extracted soloist.exe failed integrity check: {err}");
+                            throw new InvalidOperationException($"Extracted soloist.exe failed integrity/signature check: {err}");
                         }
 
                         extractedSha = sha;
@@ -413,6 +413,16 @@ public sealed class SpotifySoloistService : IDisposable
                 ? Math.Clamp(vol, 0, 100)
                 : 80;
 
+            var (keySetOk, keyErr) = await ConfigureSoloistApiKeyViaStdinAsync(exePath, DataDirectory, apiKey, cancellationToken).ConfigureAwait(false);
+            if (!keySetOk)
+            {
+                return (false, keyErr ?? "Could not configure Soloist API key via stdin.");
+            }
+
+            // fixed port 9090 was exposed to everything on localhost, so soloist picks :0 and writes ws.port for us
+            var portFilePath = Path.Combine(DataDirectory, "ws.port");
+            try { if (File.Exists(portFilePath)) File.Delete(portFilePath); } catch { }
+
             var psi = new ProcessStartInfo(exePath)
             {
                 CreateNoWindow = true,
@@ -424,20 +434,10 @@ public sealed class SpotifySoloistService : IDisposable
                 WorkingDirectory = Path.GetDirectoryName(exePath) ?? AppContext.BaseDirectory
             };
 
-            psi.ArgumentList.Add("-n");
-            psi.ArgumentList.Add("REM");
-            psi.ArgumentList.Add("-D");
-            psi.ArgumentList.Add(DataDirectory);
-            psi.ArgumentList.Add("-C");
-            psi.ArgumentList.Add(CacheDirectory);
-            psi.ArgumentList.Add("-z");
-            psi.ArgumentList.Add(ConfiguredCacheSizeMb.ToString());
-            psi.ArgumentList.Add("-i");
-            psi.ArgumentList.Add(initialVol.ToString());
-            psi.ArgumentList.Add("-w");
-            psi.ArgumentList.Add(WsAddress);
-            psi.ArgumentList.Add("-k");
-            psi.ArgumentList.Add(apiKey);
+            foreach (var arg in BuildDaemonArguments(DataDirectory, CacheDirectory, ConfiguredCacheSizeMb, initialVol))
+            {
+                psi.ArgumentList.Add(arg);
+            }
 
             _lastStderrLine = string.Empty;
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -454,7 +454,41 @@ public sealed class SpotifySoloistService : IDisposable
             _ = DrainStreamAsync(proc.StandardOutput, isError: false);
             _ = DrainStreamAsync(proc.StandardError, isError: true);
 
-            _actionLog.Log("Spotify", $"Started Spotify Soloist daemon (PID {proc.Id}).");
+            var boundPort = 0;
+            for (var attempt = 0; attempt < 80; attempt++)
+            {
+                if (proc.HasExited || cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                if (File.Exists(portFilePath))
+                {
+                    try
+                    {
+                        var portRaw = File.ReadAllText(portFilePath);
+                        if (TryParseSoloistPortFile(portRaw, out boundPort))
+                        {
+                            break;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+
+                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (boundPort <= 0 && !proc.HasExited)
+            {
+                _lifecycleGate.Release();
+                await StopDaemonSafeAsync(proc);
+                return (false, "Soloist started without publishing a valid WebSocket port.");
+            }
+
+            _activeWsPort = boundPort;
+            _actionLog.Log("Spotify", $"Started Spotify Soloist daemon (PID {proc.Id}, port {boundPort}).");
             EnsureWebSocketLoopStarted();
         }
         finally
@@ -537,7 +571,6 @@ public sealed class SpotifySoloistService : IDisposable
             }
             catch
             {
-                // Ignore race during shutdown.
             }
             finally
             {
@@ -606,7 +639,6 @@ public sealed class SpotifySoloistService : IDisposable
                     return;
                 }
 
-                // Wait for WebSocket + Spotify Connect auth before resuming track.
                 for (var i = 0; i < 45 && !_disposed; i++)
                 {
                     if (_isConnected && _isAuthenticated)
@@ -749,7 +781,6 @@ public sealed class SpotifySoloistService : IDisposable
             _activeShuffleOrder = Enumerable.Range(0, _activeQueueTracks.Count).ToList();
             if (shuffled && _activeQueueTracks.Count > 2)
             {
-                // Keep chosen startIndex first, shuffle remaining indices with Fisher-Yates.
                 _activeShuffleOrder[0] = actualStart;
                 var rest = Enumerable.Range(0, _activeQueueTracks.Count).Where(i => i != actualStart).ToList();
                 for (var i = rest.Count - 1; i > 0; i--)
@@ -1109,7 +1140,6 @@ public sealed class SpotifySoloistService : IDisposable
                     {
                         if (_currentManualTrackUri is not null)
                         {
-                            // Return from the manually queued track back to the parked playlist track.
                             _currentManualTrackUri = null;
                             targetUri = _activeQueueTracks[_activeShuffleOrder[_activeQueueIndex]].Uri;
                         }
@@ -1373,6 +1403,122 @@ public sealed class SpotifySoloistService : IDisposable
         _ = Task.Run(() => WebSocketSupervisorLoopAsync(cts.Token));
     }
 
+    internal static IReadOnlyList<string> BuildDaemonArguments(
+        string dataDir,
+        string cacheDir,
+        int cacheSizeMb,
+        int initialVol) =>
+    [
+        "-n", "REM",
+        "-D", dataDir,
+        "-C", cacheDir,
+        "-z", cacheSizeMb.ToString(),
+        "-i", initialVol.ToString(),
+        "-w", EphemeralWsBind
+    ];
+
+    internal static bool TryParseSoloistPortFile(string? content, out int port)
+    {
+        port = 0;
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return false;
+        }
+
+        var trimmed = content.Trim();
+        var colon = trimmed.LastIndexOf(':');
+        if (colon >= 0)
+        {
+            trimmed = trimmed[(colon + 1)..].Trim();
+        }
+
+        return int.TryParse(trimmed, out port) && port is >= 1 and <= 65_535;
+    }
+
+    internal static async Task<(bool Ok, string? Error)> ConfigureSoloistApiKeyViaStdinAsync(
+        string exePath,
+        string dataDir,
+        string apiKey,
+        CancellationToken ct)
+    {
+        var cleanKey = apiKey?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(cleanKey))
+        {
+            return (false, "Spotify Soloist API Key cannot be empty.");
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo(exePath)
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                // Encoding.UTF8 slaps a BOM onto stdin and makes soloist reject the api key... wtf windows
+                StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                WorkingDirectory = Path.GetDirectoryName(exePath) ?? AppContext.BaseDirectory
+            };
+            psi.ArgumentList.Add("setup-api-key");
+            psi.ArgumentList.Add("--data-dir");
+            psi.ArgumentList.Add(dataDir);
+
+            using var proc = Process.Start(psi);
+            if (proc is null)
+            {
+                return (false, "Could not launch soloist.exe setup-api-key.");
+            }
+
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync(CancellationToken.None);
+            var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
+
+            await proc.StandardInput.WriteAsync((cleanKey + "\n").AsMemory(), ct).ConfigureAwait(false);
+            await proc.StandardInput.FlushAsync(ct).ConfigureAwait(false);
+            proc.StandardInput.Close();
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+
+            _ = await stdoutTask.ConfigureAwait(false);
+            var err = await stderrTask.ConfigureAwait(false);
+
+            if (proc.ExitCode != 0)
+            {
+                return (false, string.IsNullOrWhiteSpace(err) ? $"setup-api-key exited with code {proc.ExitCode}." : err.Trim());
+            }
+
+            return (true, null);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (false, $"setup-api-key failed: {ex.Message}");
+        }
+    }
+
+    private static async Task StopDaemonSafeAsync(Process proc)
+    {
+        try
+        {
+            if (!proc.HasExited) proc.Kill(entireProcessTree: true);
+            await proc.WaitForExitAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            proc.Dispose();
+        }
+    }
+
     private async Task WebSocketSupervisorLoopAsync(CancellationToken ct)
     {
         await Task.Delay(250, ct).ConfigureAwait(false);
@@ -1382,7 +1528,7 @@ public sealed class SpotifySoloistService : IDisposable
             using var ws = new ClientWebSocket();
             try
             {
-                await ws.ConnectAsync(WsUri, ct).ConfigureAwait(false);
+                await ws.ConnectAsync(ActiveWsUri, ct).ConfigureAwait(false);
                 Volatile.Write(ref _ws, ws);
                 _isConnected = true;
                 ConnectionStateChanged?.Invoke(this, true);
@@ -1433,7 +1579,6 @@ public sealed class SpotifySoloistService : IDisposable
             }
             catch
             {
-                // Soloist may still be starting or restarting.
             }
             finally
             {
@@ -1835,7 +1980,6 @@ public sealed class SpotifySoloistService : IDisposable
         }
         catch
         {
-            // Ignore unrecognized individual WS message.
         }
     }
 
@@ -1972,20 +2116,17 @@ public sealed class SpotifySoloistService : IDisposable
                 }
                 else
                 {
-                    // Ignore stale track_changed notifications from prior tracks during rapid skips.
                     return;
                 }
             }
             else if (_currentManualTrackUri is not null &&
                      string.Equals(_currentManualTrackUri, newUri, StringComparison.Ordinal))
             {
-                // Duplicate track_changed metadata refresh while our queued track is still playing.
                 shouldSchedule = true;
             }
             else if (_manualUserQueue.Count > 0 &&
                      string.Equals(_manualUserQueue[0].Uri, newUri, StringComparison.Ordinal))
             {
-                // User-queued track started naturally; mark it active without moving playlist index.
                 _manualUserQueue.RemoveAt(0);
                 _currentManualTrackUri = newUri;
                 shouldSchedule = true;
@@ -2020,7 +2161,6 @@ public sealed class SpotifySoloistService : IDisposable
 
                     if (endedNaturally && hasNext)
                     {
-                        // Spotify Connect auto-started an Autoplay/wrong track at song end; enforce our queue/list.
                         overrideWithNext = true;
                     }
                     else if (_currentManualTrackUri is null && foundOrderIdx >= 0)
@@ -2031,7 +2171,6 @@ public sealed class SpotifySoloistService : IDisposable
                     }
                     else
                     {
-                        // External playback switched away mid-track; yield cleanly.
                         _activeQueueTracks.Clear();
                         _activeShuffleOrder.Clear();
                         _activeQueueIndex = -1;
@@ -2559,7 +2698,6 @@ public sealed class SpotifySoloistService : IDisposable
         }
         catch
         {
-            // Stream closed cleanly.
         }
     }
 
@@ -2660,7 +2798,6 @@ public sealed class SpotifySoloistService : IDisposable
         }
         catch
         {
-            // Ignore transient handle error if process is exiting.
         }
 
         return archived + Interlocked.Read(ref _currentProcessLastIoBytes);
@@ -2682,7 +2819,6 @@ public sealed class SpotifySoloistService : IDisposable
         }
         catch
         {
-            // Process handle may already be closed.
         }
 
         if (latest > 0)
@@ -2706,4 +2842,3 @@ public sealed class SpotifySoloistService : IDisposable
         _sendGate.Dispose();
     }
 }
-
